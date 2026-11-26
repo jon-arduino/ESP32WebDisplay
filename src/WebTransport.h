@@ -29,7 +29,16 @@ public:
     // Optional: start a SoftAP if the station connection fails within staTimeoutMs.
     void setSoftAP(const char *apSsid, const char *apPassword, uint32_t staTimeoutMs = 15000);
     void setDeviceName(const char *name) { _hostname = name; }
-    void setPowerSave(bool enable)       { _powerSave = enable; if (_started) WiFi.setSleep(enable); }
+    // WiFi power saving. Default: modem sleep while no browser is connected, radio
+    // awake while one is (inbound pongs/touch are otherwise delayed 100-300 ms).
+    //   setPowerSave(false)               always awake
+    //   setPowerSaveWhileConnected(true)  also sleep while connected (battery; laggy)
+    void setPowerSave(bool enable)               { _powerSave = enable; applyPowerSave(); }
+    void setPowerSaveWhileConnected(bool enable) { _sleepWhileConnected = enable; applyPowerSave(); }
+
+    // TEST AID: close the browser connection now. With holdOffMs > 0 also close every
+    // new connection for that long ("out of range"); the page keeps retrying.
+    void dropLink(uint32_t holdOffMs = 0);
 
     void begin();                          // blocking WiFi connect, then serves the page
 
@@ -51,8 +60,15 @@ public:
 private:
     static constexpr size_t   MAX_TX    = 24576;
     static constexpr uint32_t DRAIN_MS  = 10;
-    static constexpr uint32_t WAIT_MS   = 2000;
+    static constexpr uint32_t WAIT_MS   = 10000;   // backpressure: block the sketch rather than drop a frame (a dropped frame corrupts the picture)
 
+    static constexpr uint32_t DEAD_MS   = 9000;    // no inbound byte (pongs arrive every 3 s) -> drop the connection
+
+    void applyPowerSave() {
+        if (!_started) return;
+        WiFi.setSleep(_powerSave && (!_connected || _sleepWhileConnected));
+    }
+    void dropClient(const char *why);
     void startSoftAP();
     void startServer();
     void onWsEvent(AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void *arg, uint8_t *data, size_t len);
@@ -64,7 +80,7 @@ private:
     uint16_t    _port;
     const char *_apSsid = nullptr, *_apPassword = nullptr;
     uint32_t    _staTimeoutMs = 15000;
-    bool        _powerSave = true, _started = false, _apMode = false;
+    bool        _powerSave = true, _sleepWhileConnected = false, _started = false, _apMode = false;
 
     AsyncWebServer _server;
     AsyncWebSocket _ws;
@@ -72,7 +88,12 @@ private:
     SemaphoreHandle_t _mutex = nullptr;       // protects _txBuf
     SemaphoreHandle_t _sendMutex = nullptr;   // serialises drain(): swap + send must be atomic or chunks reorder
     std::vector<uint8_t> _txBuf;
+    // diagnostics (printed to Serial every 5 s while a browser is connected)
+    volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0;
     volatile bool     _connected = false;
     volatile uint32_t _clientId  = 0;
+    volatile uint32_t _lastInMs  = 0;                 // millis() of the last inbound byte (liveness)
+    volatile bool     _holdOff = false;               // dropLink(): refuse connections until...
+    volatile uint32_t _holdOffUntilMs = 0;            // ...this millis() deadline
     std::function<void()> _onConnected, _onDisconnected;
 };

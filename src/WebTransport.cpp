@@ -47,10 +47,10 @@ void WebTransport::begin() {
         delay(500); Serial.print(".");
     }
     Serial.println("\n[Web] WiFi up");
-    WiFi.setSleep(_powerSave);
     if (MDNS.begin(_hostname.c_str())) MDNS.addService("http", "tcp", _port);
     startServer();
     _started = true;
+    applyPowerSave();                      // idle: modem sleep; connected: awake
     xTaskCreatePinnedToCore(taskThunk, "webTx", 4096, this, 1, nullptr, 0);
     Serial.printf("\n[Web] Open %s  (or http://%s.local/)\n", url().c_str(), _hostname.c_str());
 }
@@ -73,6 +73,10 @@ void WebTransport::startServer() {
 void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType t, void *, uint8_t *data, size_t len) {
     switch (t) {
     case WS_EVT_CONNECT:
+        if (_holdOff) {                                    // dropLink() test: pretend to be out of range
+            if ((int32_t)(millis() - _holdOffUntilMs) < 0) { c->close(); break; }
+            _holdOff = false;
+        }
         if (_connected && _clientId != c->id()) {          // newest tab wins
             AsyncWebSocketClient *old = _ws.client(_clientId);
             if (old) old->close();
@@ -80,17 +84,23 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         _clientId = c->id();
         _parser.reset();
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
+        _lastInMs = millis();
         _connected = true;
+        applyPowerSave();                                  // browser connected: radio awake
+        Serial.printf("[Web] browser connected from %s\n", c->remoteIP().toString().c_str());
         if (_onConnected) _onConnected();
         break;
     case WS_EVT_DISCONNECT:
         if (c->id() == _clientId) {
             _connected = false;
+            applyPowerSave();                              // no browser: back to modem sleep
+            if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
+            Serial.println("[Web] browser disconnected");
             if (_onDisconnected) _onDisconnected();
         }
         break;
     case WS_EVT_DATA:                                       // byte stream: fragments/messages are irrelevant
-        if (c->id() == _clientId) _parser.feed(data, len);
+        if (c->id() == _clientId) { _lastInMs = millis(); _parser.feed(data, len); }
         break;
     default: break;
     }
@@ -103,28 +113,50 @@ void WebTransport::send(const uint8_t *data, uint16_t len) {
         xSemaphoreTake(_mutex, portMAX_DELAY);
         if (_txBuf.size() + len <= MAX_TX) {
             _txBuf.insert(_txBuf.end(), data, data + len);
+            _bytesIn += len;
+            if (_txBuf.size() > _maxFill) _maxFill = _txBuf.size();
             xSemaphoreGive(_mutex);
             return;
         }
         xSemaphoreGive(_mutex);
-        if (!_connected || millis() - t0 > WAIT_MS) return;  // client stalled: drop (browser asks for REDRAW on reconnect)
+        _stalls++;
+        if (!_connected) return;
+        if (millis() - t0 > WAIT_MS) {                   // client stalled for 10 s. Dropping just this frame would corrupt
+            _dropFrames++;                               // the picture, so drop the connection: the page reconnects and
+            dropClient("tx stalled");                    // the sketch repaints from its own model.
+            return;
+        }
         vTaskDelay(pdMS_TO_TICKS(2));
     }
 }
 
 void WebTransport::drain() {
     if (!_connected || !_sendMutex) return;
-    if (!xSemaphoreTake(_sendMutex, pdMS_TO_TICKS(20))) return;   // another thread is draining
+    if (!xSemaphoreTake(_sendMutex, pdMS_TO_TICKS(20))) { _skipDrains++; return; }   // another thread is draining
     AsyncWebSocketClient *c = _ws.client(_clientId);
     if (c && c->canSend()) {                                     // else keep buffering
         std::vector<uint8_t> out;
         if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) { out.swap(_txBuf); xSemaphoreGive(_mutex); }
-        if (!out.empty()) c->binary(out.data(), out.size());
+        if (!out.empty()) { _bytesOut += out.size(); c->binary(out.data(), out.size()); }
     }
     xSemaphoreGive(_sendMutex);
 }
 
 void WebTransport::flush() { drain(); }
+
+void WebTransport::dropClient(const char *why) {
+    Serial.printf("[Web] Dropping client: %s\n", why);
+    AsyncWebSocketClient *c = _ws.client(_clientId);
+    if (c) c->close();
+}
+
+void WebTransport::dropLink(uint32_t holdOffMs) {
+    if (!_connected) return;
+    Serial.printf("[Web] TEST: dropping link (refusing connections for %u ms)\n", (unsigned)holdOffMs);
+    if (holdOffMs > 0) { _holdOffUntilMs = millis() + holdOffMs; _holdOff = true; }
+    else _holdOff = false;
+    dropClient("test dropLink");
+}
 
 void WebTransport::reset() {
     if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
@@ -136,6 +168,18 @@ void WebTransport::taskThunk(void *p) {
     for (;;) {
         self->drain();
         self->_ws.cleanupClients();
+        static uint32_t lastStat = 0;
+        if (self->_connected && millis() - lastStat >= 5000) {
+            lastStat = millis();
+            Serial.printf("[Web] in=%u out=%u (buffered %d) maxFill=%u stalls=%u drops=%u skipDrains=%u heap=%u\n",
+                          (unsigned)self->_bytesIn, (unsigned)self->_bytesOut, (int)((int64_t)self->_bytesIn - self->_bytesOut),
+                          (unsigned)self->_maxFill, (unsigned)self->_stalls, (unsigned)self->_dropFrames,
+                          (unsigned)self->_skipDrains, (unsigned)ESP.getFreeHeap());
+        }
+        if (self->_connected && millis() - self->_lastInMs > DEAD_MS) {   // browser/laptop vanished without a close
+            self->_lastInMs = millis();                                   // give the close time to complete
+            self->dropClient("no data from browser");
+        }
         if (self->_connected && millis() - lastPing >= 3000) {
             static const uint8_t ping[] = {0xA5, 0x01, 0x00, 0xF0};
             self->send(ping, sizeof(ping));
