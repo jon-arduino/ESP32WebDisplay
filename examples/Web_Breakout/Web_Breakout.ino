@@ -138,7 +138,7 @@ void setup()
     Serial.begin(115200);
     Serial.println("[Breakout] Booting...");
 
-    // onKey — T1=autoplay, T2=player. Serial deferred to loop() — unsafe on core 0.
+    // onKey — button 1 ("Auto")=autoplay, button 2 ("Play")=player. Serial deferred to loop() — unsafe on core 0.
     transport.onKey([](uint8_t key) {
         if      (key == '1') { _autoPlay = true;  _autoPlayMsg = 1; }
         else if (key == '2') { _autoPlay = false; _autoPlayMsg = 2; }
@@ -163,6 +163,8 @@ void setup()
 
     level = 0;
     display.begin(DISP_W, DISP_H);
+    display.setButton1("Auto");     // KEY1 = autoplay (buttons only exist if the sketch names them)
+    display.setButton2("Play");     // KEY2 = you play
     ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
     newGame(&games[0], &state);
 }
@@ -183,6 +185,8 @@ void loop()
         level = 0;
         state.score = 0;
         display.begin(DISP_W, DISP_H);
+        display.setButton1("Auto");     // KEY1 = autoplay (buttons only exist if the sketch names them)
+        display.setButton2("Play");     // KEY2 = you play
         ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
         newGame(&games[0], &state);
         return;

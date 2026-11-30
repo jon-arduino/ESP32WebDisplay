@@ -36,7 +36,7 @@
     ?ws=<ws://...>      full WebSocket URL (overrides host/port/path)
     ?port=<n>  ?path=/ws
     ?flush=<ms>         idle auto-present delay when no FLUSH arrives (default 50)
-    ?buttons=0          hide the default T1/T2 buttons until the sketch adds some
+    ?buttons=1          show placeholder T1/T2 buttons even when the sketch defines none (for key testing)
     ?debug              show live stats (footer line under the display)
     R key               download the last ~4 MB of received display data (for bug reports)
 -->
@@ -688,7 +688,7 @@ const num = (v, d, lo, hi) => { const n = parseInt(v, 10); return isNaN(n) ? d :
 const cfg = {
   flushIdleMs: num(q.get('flush'), 50, 0, 5000),   // present after this long with no FLUSH
   debug: q.has('debug'),
-  defaultButtons: q.get('buttons') !== '0'
+  defaultButtons: q.get('buttons') === '1'
 };
 
 const canvas = $('screen'), ctx = canvas.getContext('2d'), stage = $('stage');

@@ -1,7 +1,7 @@
 # Web display notes
 - Wire protocol identical to BLE/WiFi (`GraphicsProtocol`/`Protocol.h`); WebSocket is treated as a byte stream.
 - Page served over plain http; one tab is active (newest wins). Hidden tab sends DISPLAY_AVAILABLE(0); visible again sends AVAILABLE(1)+REDRAW.
-- Query params: `?flush=ms` (idle present, default 50), `?buttons=0`, `?host=`, `?ws=`, `?port=`, `?path=`, `?debug`.
+- Query params: `?flush=ms` (idle present, default 50), `?buttons=1` (placeholder T1/T2 buttons; by default no buttons are shown until the sketch calls `setButton1/2`), `?host=`, `?ws=`, `?port=`, `?path=`, `?debug`.
 - Edit `web/index.html`, then `python3 tools/embed_web.py` (CI: `--check`).
 - Frames: the library never sends more than `GFX_MAX_FRAME_BYTES` (4096) per frame; bitmaps arrive as ~2 KB strips. The page accepts up to 16 KB per frame; `WebTransport::send()` refuses anything over its 24 KB buffer.
 - Diagnostics: `transport.setStatsInterval(5000)` prints a `[Web] in=… out=… heap=…` line every 5 s (off by default).

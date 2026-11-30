@@ -91,8 +91,12 @@ async function test(name, fn) {
     await until(() => document.getElementById('title').textContent === 'Test Rig', 1000, 'title');
     assert.strictEqual(document.title, 'Test Rig');
   });
-  await test('T1/T2 buttons send KEY1/KEY2; ADD_BUTTON relabels; CLEAR_BUTTONS removes', async () => {
+  await test('no buttons by default; ADD_BUTTON adds KEY1/KEY2 which send KEY1/KEY2; relabel; CLEAR_BUTTONS removes', async () => {
     const btns = () => [...document.querySelectorAll('#buttons button')];
+    assert.strictEqual(btns().length, 0, 'no placeholder buttons unless the sketch defines them');
+    S().send(makeFrame(OP.ADD_BUTTON, Uint8Array.from([0xF2, 2, 0x54, 0x31])));       // KEY1 -> "T1"
+    S().send(makeFrame(OP.ADD_BUTTON, Uint8Array.from([0xF3, 2, 0x54, 0x32])));       // KEY2 -> "T2"
+    await until(() => btns().length === 2, 1000, 'two buttons');
     assert.deepStrictEqual(btns().map((b) => b.textContent), ['T1', 'T2']);
     btns()[0].click(); btns()[1].click();
     await S().waitFrame((f) => f.cmd === BC.KEY1);
