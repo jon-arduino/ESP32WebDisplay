@@ -19,6 +19,7 @@
 #include <ESPAsyncWebServer.h>
 #include <GraphicsTransport.h>
 #include <BackChannelParser.h>
+#include <GraphicsProtocol.h>   // GFX_MAX_FRAME_BYTES (newer core only)
 
 class WebTransport : public GraphicsTransport
 {
@@ -35,6 +36,10 @@ public:
     //   setPowerSaveWhileConnected(true)  also sleep while connected (battery; laggy)
     void setPowerSave(bool enable)               { _powerSave = enable; applyPowerSave(); }
     void setPowerSaveWhileConnected(bool enable) { _sleepWhileConnected = enable; applyPowerSave(); }
+
+    // Print the "[Web] in=... out=... heap=..." diagnostics line every ms milliseconds while a
+    // browser is connected. 0 = off (default).
+    void setStatsInterval(uint32_t ms) { _statsMs = ms; }
 
     // TEST AID: close the browser connection now. With holdOffMs > 0 also close every
     // new connection for that long ("out of range"); the page keeps retrying.
@@ -59,6 +64,9 @@ public:
 
 private:
     static constexpr size_t   MAX_TX    = 24576;
+#ifdef GFX_MAX_FRAME_BYTES
+    static_assert(MAX_TX >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the web transmit buffer");
+#endif
     static constexpr uint32_t DRAIN_MS  = 10;
     static constexpr uint32_t WAIT_MS   = 10000;   // backpressure: block the sketch rather than drop a frame (a dropped frame corrupts the picture)
 
@@ -89,9 +97,10 @@ private:
     SemaphoreHandle_t _sendMutex = nullptr;   // serialises drain(): swap + send must be atomic or chunks reorder
     std::vector<uint8_t> _txBuf;
     // diagnostics (printed to Serial every 5 s while a browser is connected)
-    volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0;
+    volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0, _sendFails = 0;
     volatile bool     _connected = false;
     volatile uint32_t _clientId  = 0;
+    uint32_t    _statsMs = 0;                         // setStatsInterval(); 0 = no stats line
     volatile uint32_t _lastInMs  = 0;                 // millis() of the last inbound byte (liveness)
     volatile bool     _holdOff = false;               // dropLink(): refuse connections until...
     volatile uint32_t _holdOffUntilMs = 0;            // ...this millis() deadline

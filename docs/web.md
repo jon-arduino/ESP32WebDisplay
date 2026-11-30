@@ -3,4 +3,7 @@
 - Page served over plain http; one tab is active (newest wins). Hidden tab sends DISPLAY_AVAILABLE(0); visible again sends AVAILABLE(1)+REDRAW.
 - Query params: `?flush=ms` (idle present, default 50), `?buttons=0`, `?host=`, `?ws=`, `?port=`, `?path=`, `?debug`.
 - Edit `web/index.html`, then `python3 tools/embed_web.py` (CI: `--check`).
-- Known v1 limits: not simultaneous with iPhone transport; DRAW_BITMAP uses text color (wire has none).
+- Frames: the library never sends more than `GFX_MAX_FRAME_BYTES` (4096) per frame; bitmaps arrive as ~2 KB strips. The page accepts up to 16 KB per frame; `WebTransport::send()` refuses anything over its 24 KB buffer.
+- Diagnostics: `transport.setStatsInterval(5000)` prints a `[Web] in=… out=… heap=…` line every 5 s (off by default).
+- Link loss: the ESP drops the connection after 9 s without any inbound byte (the page answers the 3 s ping) or if a send stalls 10 s; the page reconnects and the sketch repaints. `dropLink(holdOffMs)` forces a drop for testing.
+- Known v1 limits: not simultaneous with iPhone transport. Use `drawBitmap(..., color)` (0x42) for a bitmap in its own colour; the old 0x40 uses the text colour (wire has none).

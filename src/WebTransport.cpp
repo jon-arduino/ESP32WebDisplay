@@ -2,6 +2,11 @@
 #include "web/WebDisplayPage.h"
 #include <ESPmDNS.h>
 
+// AsyncWebSocketClient::binary() returns bool in current ESPAsyncWebServer forks and void in older ones.
+template <class C> static auto wsEnqueued(C *c, const uint8_t *d, size_t n, int) -> decltype(static_cast<bool>(c->binary(d, n))) { return c->binary(d, n); }
+template <class C> static bool wsEnqueued(C *c, const uint8_t *d, size_t n, long) { c->binary(d, n); return true; }
+template <class C> static bool wsEnqueued(C *c, const uint8_t *d, size_t n) { return wsEnqueued(c, d, n, 0); }
+
 WebTransport::WebTransport(const char *ssid, const char *password, const char *hostname, uint16_t port)
     : _ssid(ssid), _password(password), _hostname(hostname), _port(port), _server(port), _ws("/ws") {}
 
@@ -74,7 +79,10 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
     switch (t) {
     case WS_EVT_CONNECT:
         if (_holdOff) {                                    // dropLink() test: pretend to be out of range
-            if ((int32_t)(millis() - _holdOffUntilMs) < 0) { c->close(); break; }
+            if ((int32_t)(millis() - _holdOffUntilMs) < 0) {
+                Serial.printf("[Web] hold-off: refusing connection (%d ms left)\n", (int)(_holdOffUntilMs - millis()));
+                c->close(); break;
+            }
             _holdOff = false;
         }
         if (_connected && _clientId != c->id()) {          // newest tab wins
@@ -108,6 +116,11 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
 
 void WebTransport::send(const uint8_t *data, uint16_t len) {
     if (!_connected || !_mutex) return;
+    if (len > MAX_TX) {                                  // could never fit: refuse instead of stalling 10 s and dropping the link
+        Serial.printf("[Web] send(): %u byte frame exceeds the %u byte buffer -- dropped\n", (unsigned)len, (unsigned)MAX_TX);
+        _dropFrames++;
+        return;
+    }
     uint32_t t0 = millis();
     for (;;) {
         xSemaphoreTake(_mutex, portMAX_DELAY);
@@ -137,7 +150,13 @@ void WebTransport::drain() {
     if (c && c->canSend()) {                                     // else keep buffering
         std::vector<uint8_t> out;
         if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) { out.swap(_txBuf); xSemaphoreGive(_mutex); }
-        if (!out.empty()) { _bytesOut += out.size(); c->binary(out.data(), out.size()); }
+        if (!out.empty()) {
+            _bytesOut += out.size();
+            if (!wsEnqueued(c, out.data(), out.size())) {      // batch lost: the picture is now inconsistent,
+                _sendFails++;                                  // so drop the connection; the page reconnects and
+                dropClient("ws enqueue failed");               // the sketch repaints from its own model.
+            }
+        }
     }
     xSemaphoreGive(_sendMutex);
 }
@@ -169,12 +188,12 @@ void WebTransport::taskThunk(void *p) {
         self->drain();
         self->_ws.cleanupClients();
         static uint32_t lastStat = 0;
-        if (self->_connected && millis() - lastStat >= 5000) {
+        if (self->_statsMs && self->_connected && millis() - lastStat >= self->_statsMs) {
             lastStat = millis();
-            Serial.printf("[Web] in=%u out=%u (buffered %d) maxFill=%u stalls=%u drops=%u skipDrains=%u heap=%u\n",
+            Serial.printf("[Web] in=%u out=%u (buffered %d) maxFill=%u stalls=%u drops=%u skipDrains=%u sendFails=%u heap=%u\n",
                           (unsigned)self->_bytesIn, (unsigned)self->_bytesOut, (int)((int64_t)self->_bytesIn - self->_bytesOut),
                           (unsigned)self->_maxFill, (unsigned)self->_stalls, (unsigned)self->_dropFrames,
-                          (unsigned)self->_skipDrains, (unsigned)ESP.getFreeHeap());
+                          (unsigned)self->_skipDrains, (unsigned)self->_sendFails, (unsigned)ESP.getFreeHeap());
         }
         if (self->_connected && millis() - self->_lastInMs > DEAD_MS) {   // browser/laptop vanished without a close
             self->_lastInMs = millis();                                   // give the close time to complete

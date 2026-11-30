@@ -134,6 +134,7 @@ void setup()
         if (available) _paintPending = true;
     });
 
+//    transport.setStatsInterval(5000);   // optional: periodic [Web] diagnostics line
     transport.begin();   // joins WiFi, serves the page, then waits for a browser tab
     Serial.println("[Web] Open the URL printed above (or http://esp32-display.local/)");
 }
