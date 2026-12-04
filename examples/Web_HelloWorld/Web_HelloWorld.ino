@@ -1,5 +1,5 @@
 // Web_HelloWorld - a web browser as the display. Open the URL printed on Serial
-// (or http://esp32-display.local/). Touch paints dots; T1 clears; T2 redraws.
+// (or http://esp32-display.local/). Touch paints dots; the two buttons clear and redraw.
 #include <ESP32WebDisplay.h>
 
 const char *WIFI_SSID = "YOUR_SSID";

@@ -1,9 +1,58 @@
 # ESP32WebDisplay
-Add-on for [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay): the ESP32 hosts a page that acts as a remote Adafruit_GFX display with touch (and T1/T2 keys), over a WebSocket, using the same binary protocol as the iPhone app.
-Separate library so iPhone-only users don't need the web code.
 
+Use any web browser as a remote [Adafruit_GFX](https://github.com/adafruit/Adafruit-GFX-Library) display and touch screen for an ESP32. The ESP32 serves a page; the page renders the same binary graphics protocol as the iPhone app, over a WebSocket.
+
+Add-on for [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay). It is a separate library so iPhone-only users don't need the web code and its extra dependency.
+
+## Requirements
+- ESP32 or ESP32-S3
+- [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay) (graphics API, protocol, touch)
+- [ESPAsyncWebServer](https://github.com/ESP32Async/ESPAsyncWebServer) and [AsyncTCP](https://github.com/ESP32Async/AsyncTCP) (ESP32Async forks)
+- [Adafruit GFX Library](https://github.com/adafruit/Adafruit-GFX-Library)
+
+## Quick start
+```cpp
+#include <ESP32WebDisplay.h>
+
+WebTransport      transport("YOUR_SSID", "YOUR_PASSWORD", "esp32-display");
+ESP32PhoneDisplay display(transport);
+
+volatile bool paintPending = false;
+
+void setup() {
+    transport.onDisplayAvailable([](bool available) { if (available) paintPending = true; });
+    transport.begin();                     // prints the URL on Serial
+}
+
+void loop() {
+    if (paintPending) {                    // never draw inside a callback
+        paintPending = false;
+        display.begin(240, 320);
+        display.fillScreen(0x0000);
+        display.setTextColor(0xFFFF);
+        display.setTextSize(2);
+        display.setCursor(8, 8);
+        display.print("Hello browser");
+        display.flush();
+    }
+}
+```
+Open the URL printed on Serial (or `http://esp32-display.local/`). Examples: `Web_HelloWorld`, `Web_TouchPaint3` (survives a lost connection), `Web_Bitmaps`, `Web_Breakout`.
+
+## Behaviour
+- One browser tab is active at a time (the newest wins). A hidden tab reports "display unavailable".
+- Link loss behaves like the BLE and WiFi transports (see "Connection loss and reconnect" in the ESP32PhoneDisplay README): the page reconnects by itself and the sketch repaints from its own model in `onDisplayAvailable(true)`. The ESP drops a browser that sends nothing for 9 s.
+- Two optional buttons: `display.setButton1("label")` / `setButton2`; presses arrive in `transport.onKey`.
+- WiFi modem sleep is used only while no browser is connected (`setPowerSave`, `setPowerSaveWhileConnected`).
+- `transport.dropLink(holdOffMs)` forces a drop for testing; `setStatsInterval(ms)` prints a diagnostics line.
+
+## Development
 - `src/WebTransport.*` - GraphicsTransport (HTTP page at `/`, WebSocket at `/ws`)
 - `web/index.html` - the page: pixel-exact Adafruit_GFX renderer (verified against the real library); embedded gzipped via `tools/embed_web.py`
 - `tools/mock_server.js` - run the page without hardware: `node tools/mock_server.js`
-- Tests: `./run_tests.sh`
-See docs/web.md. License: pending (see LICENSE).
+- Tests: `./run_tests.sh` (needs Node; the end-to-end tests need `jsdom`)
+
+See docs/web.md for protocol and page notes.
+
+## License
+MIT (see LICENSE). Third-party notices: THIRD_PARTY_NOTICES.md.
