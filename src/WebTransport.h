@@ -54,11 +54,19 @@ public:
     void reset() override;
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _parser.onTouch(cb); }
 
+    // These match the optional virtuals on newer GraphicsTransport (ESP32PhoneDisplay 1.2+), so
+    // MultiTransport can drive this transport. No `override` keyword on purpose: the library
+    // still compiles against ESP32PhoneDisplay 1.1.x, where they are ordinary members.
     void onConnected(std::function<void()> cb)             { _onConnected = cb; }
     void onDisconnected(std::function<void()> cb)          { _onDisconnected = cb; }
     void onKey(std::function<void(uint8_t)> cb)            { _parser.onKey(cb); }
     void onRedrawRequest(std::function<void()> cb)         { _parser.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb)  { _parser.onDisplayAvailable(cb); }
+
+    // MultiTransport hooks (same note as above). Free room in the transmit buffer, never
+    // blocks; and closing the browser connection (the page reconnects by itself).
+    size_t txSpace() const;
+    void   disconnectClient() { dropClient("disconnectClient"); }
     bool isClientConnected() const { return _connected; }
     String url() const;
 
