@@ -62,6 +62,7 @@ public:
     void onKey(std::function<void(uint8_t)> cb)            { _parser.onKey(cb); }
     void onRedrawRequest(std::function<void()> cb)         { _parser.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb)  { _parser.onDisplayAvailable(cb); }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _parser.onVersion(cb); }
 
     // MultiTransport hooks (same note as above). Free room in the transmit buffer, never
     // blocks; and closing the browser connection (the page reconnects by itself).

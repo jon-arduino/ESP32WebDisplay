@@ -113,6 +113,17 @@ async function test(name, fn) {
     await S().waitFrame((f) => f.cmd === BC.PONG);
   });
 
+  await test('VERSION_QUERY is answered with link protocol 1.0 and the supported features', async () => {
+    S().send(makeFrame(OP.VERSION_QUERY));
+    const f = await S().waitFrame((f) => f.cmd === BC.VERSION);
+    const p = Array.from(f.payload);
+    assert.strictEqual(p.length, 8);
+    assert.deepStrictEqual(p.slice(0, 4), [1, 0, 0, 0]);                                 // 1.0, reserved 0
+    const caps = (p[4] | (p[5] << 8) | (p[6] << 16) | (p[7] << 24)) >>> 0;
+    assert.strictEqual(caps & 0x1F, 0x1F);                                               // bitmaps, touch, keys, title
+    assert.strictEqual(caps & 0x60, 0);                                                  // no custom fonts / UTF-8 yet
+  });
+
   console.log('Touch');
   await test('no touch events are sent until the sketch sends TOUCH_BEGIN', async () => {
     ptr('pointerdown', 111, 57); ptr('pointerup', 111, 57);
