@@ -7,3 +7,7 @@
 - Diagnostics: `transport.setStatsInterval(5000)` prints a `[Web] in=… out=… heap=…` line every 5 s (off by default).
 - Link loss: the ESP drops the connection after 9 s without any inbound byte (the page answers the 3 s ping) or if a send stalls 10 s; the page reconnects and the sketch repaints. `dropLink(holdOffMs)` forces a drop for testing.
 - Known v1 limits: not simultaneous with iPhone transport. Use `drawBitmap(..., color)` (0x42) for a bitmap in its own colour; the old 0x40 uses the text colour (wire has none).
+
+## Version query
+
+When the ESP32 sends `VERSION_QUERY` (0x0B, ESP32PhoneDisplay 1.2 and newer, through `MultiTransport`), the page answers `VERSION` (0xE3): link protocol 1.0 and the features it implements (bitmaps, touch, keys, title; not yet custom fonts or UTF-8). See the ESP32PhoneDisplay `docs/protocol.md`. An older ESP32 library never sends the query.

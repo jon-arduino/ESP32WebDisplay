@@ -159,7 +159,7 @@ for (let i = 0; i < 1280; i++) FONT[i] = parseInt(FONT_HEX.substr(i * 2, 2), 16)
 // ESP32 -> display opcodes (GraphicsProtocol.h / GFXProtocol.swift)
 const OP = {
   BEGIN: 0x01, FILL_SCREEN: 0x02, FLUSH: 0x03, SET_ROTATION: 0x05, INVERT: 0x06,
-  CLOSE: 0x07, TITLE: 0x08, CLEAR_BUTTONS: 0x09, ADD_BUTTON: 0x0A,
+  CLOSE: 0x07, TITLE: 0x08, CLEAR_BUTTONS: 0x09, ADD_BUTTON: 0x0A, VERSION_QUERY: 0x0B,
   PIXEL: 0x10, LINE: 0x11, HLINE: 0x12, VLINE: 0x13,
   RECT: 0x20, FILL_RECT: 0x21, ROUNDRECT: 0x22, FILL_ROUNDRECT: 0x23,
   CIRCLE: 0x30, FILL_CIRCLE: 0x31, TRI: 0x32, FILL_TRI: 0x33,
@@ -170,11 +170,17 @@ const OP = {
 };
 // display -> ESP32 back-channel commands (Protocol.h)
 const BC = {
-  PONG: 0xF1, KEY1: 0xF2, KEY2: 0xF3, REDRAW: 0xE0, AVAILABLE: 0xE1,
+  PONG: 0xF1, KEY1: 0xF2, KEY2: 0xF3, REDRAW: 0xE0, AVAILABLE: 0xE1, VERSION: 0xE3,
   TOUCH_DOWN: 0x10, TOUCH_MOVE: 0x11, TOUCH_UP: 0x12, Z_CONTACT: 128
 };
 
 const MAGIC = 0xA5;
+
+// Answer to the ESP's version query (GFX_CMD_VERSION_QUERY): link protocol 1.0, then the features
+// this page implements: bitmaps (1-bit, RGB), touch, keys, title (bits 0-4). Custom fonts (bit 5)
+// and UTF-8 text (bit 6) are not supported yet.
+const CAPS = 0x1F;
+const VERSION_REPLY = [1, 0, 0, 0, CAPS & 255, (CAPS >> 8) & 255, (CAPS >> 16) & 255, (CAPS >>> 24) & 255];
 
 // Frame: [0xA5][lenLo][lenHi][cmd][payload...], len = 1 + payload bytes, all little-endian.
 function makeFrame(cmd, payload) {
@@ -420,6 +426,7 @@ class Renderer {
       case OP.TOUCH_END: this._emit('touchEnd'); break;
       case OP.TOUCH_DELAY: if (need(2)) this._emit('touchDelay', u16(p, 0)); break;
       case OP.PING: this._emit('ping'); break;
+      case OP.VERSION_QUERY: this._emit('versionQuery'); break;
       default: this.stats.unknown++;
     }
   }
@@ -672,7 +679,7 @@ class Renderer {
   }
 }
 
-const api = { OP, BC, FrameParser, Renderer, makeFrame, makeLut, FONT };
+const api = { OP, BC, FrameParser, Renderer, makeFrame, makeLut, FONT, CAPS, VERSION_REPLY };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.GfxCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -681,7 +688,7 @@ else root.GfxCore = api;
 <script id="app">
 (function () {
 'use strict';
-const { OP, BC, FrameParser, Renderer, makeFrame } = window.GfxCore;
+const { OP, BC, FrameParser, Renderer, makeFrame, VERSION_REPLY } = window.GfxCore;
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const num = (v, d, lo, hi) => { const n = parseInt(v, 10); return isNaN(n) ? d : Math.min(hi, Math.max(lo, n)); };
@@ -751,7 +758,8 @@ const renderer = new Renderer({
   touchBegin(mode, interval) { touch.on = true; touch.mode = mode; touch.interval = interval; },
   touchEnd() { touch.on = false; cancelTouch(); },
   touchDelay(ms) { touch.interval = ms; },
-  ping() { send(makeFrame(BC.PONG)); }
+  ping() { send(makeFrame(BC.PONG)); },
+  versionQuery() { send(makeFrame(BC.VERSION, VERSION_REPLY)); }
 });
 const parser = new FrameParser((cmd, p) => renderer.exec(cmd, p));
 const REC_MAX = 4 * 1024 * 1024, recChunks = []; let recBytes = 0;

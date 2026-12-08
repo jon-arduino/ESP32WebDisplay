@@ -161,6 +161,14 @@ void WebTransport::drain() {
     xSemaphoreGive(_sendMutex);
 }
 
+size_t WebTransport::txSpace() const {
+    if (!_connected || !_mutex) return 0;
+    if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5)) != pdTRUE) return 0;   // busy: "no room yet"
+    size_t used = _txBuf.size();
+    xSemaphoreGive(_mutex);
+    return (used >= MAX_TX) ? 0 : (MAX_TX - used);
+}
+
 void WebTransport::flush() { drain(); }
 
 void WebTransport::dropClient(const char *why) {
