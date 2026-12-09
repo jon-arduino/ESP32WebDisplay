@@ -13,6 +13,11 @@
 //  Browser option: http://host/?flush=50 sets the idle auto-present time in ms.
 // -----------------------------------------------------------------------------
 #include <Arduino.h>
+#if defined(__has_include)
+#  if __has_include("esp_bt.h")
+#    include "esp_bt.h"
+#  endif
+#endif
 #include <functional>
 #include <vector>
 #include <WiFi.h>
@@ -83,7 +88,22 @@ private:
 
     void applyPowerSave() {
         if (!_started) return;
-        WiFi.setSleep(_powerSave && (!_connected || _sleepWhileConnected));
+        bool sleep = _powerSave && (!_connected || _sleepWhileConnected);
+        if (!sleep && bluetoothActive()) {
+            // WiFi and BLE share the radio: ESP-IDF aborts if modem sleep is off while BLE is on.
+            static bool told = false;
+            if (!told) { told = true; Serial.println("[Web] BLE is active: keeping WiFi modem sleep on (required by ESP-IDF)"); }
+            sleep = true;
+        }
+        WiFi.setSleep(sleep);
+    }
+    static bool bluetoothActive() {
+#if defined(__has_include)
+#  if __has_include("esp_bt.h")
+        return esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_IDLE;
+#  endif
+#endif
+        return false;
     }
     void dropClient(const char *why);
     void startSoftAP();
