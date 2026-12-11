@@ -833,8 +833,26 @@ function connect() {
       idleTimer = setTimeout(() => { renderer.snapshot(); schedulePresent(); }, cfg.flushIdleMs);
     }
   };
-  ws.onclose = () => { setStatus('closed', 'Disconnected - retrying...'); cancelTouch(); touch.on = false; scheduleRetry(); };
+  ws.onclose = (ev) => {
+    cancelTouch(); touch.on = false;
+    if (ev && ev.code === CLOSE_REPLACED) { showReplaced(); return; }   // do not fight for the display
+    setStatus('closed', 'Disconnected - retrying...'); scheduleRetry();
+  };
   ws.onerror = () => {};
+}
+// The ESP32 serves one browser at a time: a newer tab replaces this one and closes it with this code.
+// Reconnecting automatically would just take the display back and the two tabs would trade it forever.
+const CLOSE_REPLACED = 4001;
+function showReplaced() {
+  clearTimeout(retryTimer);
+  setStatus('closed', 'Another viewer took over');
+  const m = $('msg');
+  m.hidden = false; m.textContent = '';
+  const t = document.createElement('div');
+  t.textContent = 'Another browser or the phone app took over this display.';
+  const b = document.createElement('button'); b.textContent = 'Take it back';
+  b.addEventListener('click', () => { m.hidden = true; retryMs = 500; connect(); });
+  m.append(t, b);
 }
 function scheduleRetry() {
   clearTimeout(retryTimer);

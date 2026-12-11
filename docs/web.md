@@ -11,3 +11,7 @@
 ## Version query
 
 When the ESP32 sends `VERSION_QUERY` (0x0B, ESP32PhoneDisplay 1.2 and newer, through `MultiTransport`), the page answers `VERSION` (0xE3): link protocol 1.0 and the features it implements (bitmaps, touch, keys, title; not yet custom fonts or UTF-8). See the ESP32PhoneDisplay `docs/protocol.md`. An older ESP32 library never sends the query.
+
+## One browser at a time
+
+The ESP32 serves one browser. When a second tab (or another phone) opens the page, the newest connection wins and the ESP32 closes the old WebSocket with close code **4001** ("replaced"). The old page does not reconnect by itself, which would just take the display back and start a tug of war; it shows "Another viewer took over" with a **Take it back** button. Other disconnects (network loss, ESP32 reset) still reconnect automatically with backoff. The same rule applies if the iPhone app and a browser share a `MultiTransport`: they are different transports, so both stay connected.

@@ -62,7 +62,12 @@ class WsSession {
     this.socket.write(Buffer.concat([head, Buffer.from(bytes)]));
   }
   sendFrames(frames) { this.send(Buffer.concat(frames.map((f) => Buffer.from(f)))); }
-  close() { if (!this.closed) { this.socket.write(Buffer.from([0x88, 0])); this.socket.end(); } }
+  // close(code?) sends a WebSocket close frame (with a status code if given), then ends the socket.
+  close(code) {
+    if (this.closed) return;
+    this.socket.write(code ? Buffer.from([0x88, 2, code >> 8, code & 255]) : Buffer.from([0x88, 0]));
+    this.socket.end();
+  }
   on(l) { this.listeners.push(l); }
   async waitFrame(pred, ms = 2000) {
     const hit = () => this.frames.find(pred);

@@ -84,6 +84,7 @@ private:
     static constexpr uint32_t DRAIN_MS  = 10;
     static constexpr uint32_t WAIT_MS   = 10000;   // backpressure: block the sketch rather than drop a frame (a dropped frame corrupts the picture)
 
+    static constexpr uint16_t WS_CLOSE_REPLACED = 4001;   // WebSocket close code: another browser took over (private-use range)
     static constexpr uint32_t DEAD_MS   = 9000;    // no inbound byte (pongs arrive every 3 s) -> drop the connection
 
     void applyPowerSave() {

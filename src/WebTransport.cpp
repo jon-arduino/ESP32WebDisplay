@@ -87,7 +87,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         }
         if (_connected && _clientId != c->id()) {          // newest tab wins
             AsyncWebSocketClient *old = _ws.client(_clientId);
-            if (old) old->close();
+            if (old) old->close(WS_CLOSE_REPLACED, "replaced");   // the page stops reconnecting and offers to take it back
         }
         _clientId = c->id();
         _parser.reset();

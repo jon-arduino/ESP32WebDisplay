@@ -201,6 +201,26 @@ async function test(name, fn) {
     await until(() => lastFrame().w === 4 && lastFrame().px[0] === lut[0x07E0], 1500, 'frame after reconnect');
   });
 
+  console.log('Replaced by another viewer');
+  await test('close code 4001 stops auto-reconnect and offers "Take it back"', async () => {
+    const before = sessions.length;
+    S().close(4001);
+    await until(() => /took over/.test(document.getElementById('conn').textContent), 1500, 'replaced status');
+    await new Promise((r) => setTimeout(r, 1500));                       // longer than the first retry delays
+    assert.strictEqual(sessions.length, before, 'must not reconnect by itself');
+    const btn = document.querySelector('#msg button');
+    assert.ok(btn && /Take it back/.test(btn.textContent), 'take-over button shown');
+    btn.click();
+    await until(() => sessions.length > before, 2000, 'reconnect after click');
+    await S().waitFrame((f) => f.cmd === BC.AVAILABLE, 2000);
+    await until(() => document.getElementById('dot').className.includes('open'), 1000, 'open again');
+  });
+  await test('a plain close still reconnects by itself', async () => {
+    const before = sessions.length;
+    S().close();
+    await until(() => sessions.length > before, 4000, 'auto reconnect');
+  });
+
   console.log(`\n${pass} passed, ${fail} failed`);
   window.close();
   await mock.close();
