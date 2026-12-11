@@ -17,9 +17,10 @@
 //                  f = drop the WiFi phone, F = same for 6 s
 //                  w = drop the browser,    W = same for 6 s
 //   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
-//   the others carry on.  Touch is forwarded from every display (no owner rule yet): use one
-//   display at a time while testing.  One display per transport: a second WiFi phone, or a second
-//   browser, replaces the first.
+//   the others carry on.  One display per transport: a second WiFi phone, or a second browser,
+//   replaces the first.
+//   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
+//   owner has been silent for 5 s, then the next display to touch takes over.  Serial: i = who owns it.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
 #include <transport/BleTransport.h>
@@ -289,6 +290,7 @@ void pollTestControls()
         else if (c == 'F') wifi.dropLink(6000);
         else if (c == 'w') web.dropLink(0);
         else if (c == 'W') web.dropLink(6000);
+        else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());
     }
 
 #if TEST_BUTTON_PIN >= 0

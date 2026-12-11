@@ -12,8 +12,9 @@
 // Serial Monitor:  b = drop the BLE link,  B = drop BLE and keep it away 6 s
 //                  w = drop the browser,   W = same for 6 s
 //   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no
-//   progress"); the other one carries on.  Stage 1 forwards touch from either
-//   display (no owner rule yet): use one at a time while testing.
+//   progress"); the other one carries on.
+//   Input: one display owns touch and keys; the other's input is ignored (not queued) until the owner
+//   has been silent for 5 s, then the next display to touch takes over.  Serial: i = who owns input.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
 #include <transport/BleTransport.h>
@@ -277,6 +278,7 @@ void pollTestControls()
         else if (c == 'B') ble.dropLink(6000);
         else if (c == 'w') web.dropLink(0);
         else if (c == 'W') web.dropLink(6000);
+        else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());
     }
 
 #if TEST_BUTTON_PIN >= 0
