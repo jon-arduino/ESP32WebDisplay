@@ -841,7 +841,8 @@ function connect() {
   ws.onerror = () => {};
 }
 // The ESP32 serves one browser at a time: a newer tab replaces this one and closes it with this code.
-// Reconnecting automatically would just take the display back and the two tabs would trade it forever.
+// Reconnecting automatically would just take the display back and the two tabs would trade it forever,
+// so the page stays put until the user refreshes it.
 const CLOSE_REPLACED = 4001;
 function showReplaced() {
   clearTimeout(retryTimer);
@@ -849,10 +850,8 @@ function showReplaced() {
   const m = $('msg');
   m.hidden = false; m.textContent = '';
   const t = document.createElement('div');
-  t.textContent = 'Another browser or the phone app took over this display.';
-  const b = document.createElement('button'); b.textContent = 'Take it back';
-  b.addEventListener('click', () => { m.hidden = true; retryMs = 500; connect(); });
-  m.append(t, b);
+  t.textContent = 'Another browser took over the display - refresh to get it back';
+  m.append(t);
 }
 function scheduleRetry() {
   clearTimeout(retryTimer);
