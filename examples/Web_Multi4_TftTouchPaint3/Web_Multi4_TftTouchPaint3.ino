@@ -22,7 +22,7 @@
 //   replaces the first.  The TFT is always there: it never leaves.
 //   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
 //   owner has been silent for 5 s, then the next display to touch takes over (TFT included).
-//   Serial: i = who owns it (4 = the TFT).
+//   Serial: i = who owns it (4 = the TFT),  h = memory report (heap, program size).
 //   Whenever a phone or browser joins, the sketch repaints everything, so the TFT redraws once too.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
@@ -300,6 +300,15 @@ void pollTestControls()
         else if (c == 'w') web.dropLink(0);
         else if (c == 'W') web.dropLink(6000);
         else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());
+        else if (c == 'h') {            // memory report
+            Serial.printf("[Mem] heap: %u of %u bytes free, lowest ever %u, largest free block %u\n",
+                          (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getHeapSize(),
+                          (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+            Serial.printf("[Mem] program: %u bytes of %u (%u free); dots[] %u bytes; up %lu s; stalls dropped %u; input discarded %u\n",
+                          (unsigned)ESP.getSketchSize(), (unsigned)(ESP.getSketchSize() + ESP.getFreeSketchSpace()),
+                          (unsigned)ESP.getFreeSketchSpace(), (unsigned)sizeof(dots), millis() / 1000UL,
+                          (unsigned)transport.stallDrops(), (unsigned)transport.inputDiscarded());
+        }
     }
 
 #if TEST_BUTTON_PIN >= 0
