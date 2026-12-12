@@ -37,7 +37,7 @@ void loop() {
     }
 }
 ```
-Open the URL printed on Serial (or `http://esp32-display.local/`). Examples: `Web_HelloWorld`, `Web_TouchPaint3` (survives a lost connection), `Web_Bitmaps`, `Web_Breakout`. With ESP32PhoneDisplay 1.2 or newer, `Web_Multi_TouchPaint3` shows a BLE iPhone and a browser at the same time (`MultiTransport`). `Web_Multi3_TouchPaint3` adds the WiFi iPhone app as a third display.
+Open the URL printed on Serial (or `http://esp32-display.local/`). Examples: `Web_HelloWorld`, `Web_TouchPaint3` (survives a lost connection), `Web_Bitmaps`, `Web_Breakout`. With ESP32PhoneDisplay 1.2 or newer, `Web_Multi_TouchPaint3` shows a BLE iPhone and a browser at the same time (`MultiTransport`). `Web_Multi3_TouchPaint3` adds the WiFi iPhone app as a third display. `Web_Multi4_TftTouchPaint3` adds a real 320x480 TFT with touch (the ESP32RemoteTFT hardware: ST7796S + FT6336U) as a fourth, with one call, `transport.add(tft)`; it needs ESP32PhoneDisplay with TFT support (the `multi-stage1` branch until released).
 
 ## Behaviour
 - One browser tab is active at a time (the newest wins). A hidden tab reports "display unavailable".
