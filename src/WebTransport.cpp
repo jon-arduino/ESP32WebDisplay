@@ -87,7 +87,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         }
         if (_connected && _clientId != c->id()) {          // newest tab wins
             AsyncWebSocketClient *old = _ws.client(_clientId);
-            if (old) old->close();
+            if (old) old->close(WS_CLOSE_REPLACED, "replaced");   // the page stops reconnecting and offers to take it back
         }
         _clientId = c->id();
         _parser.reset();
@@ -159,6 +159,14 @@ void WebTransport::drain() {
         }
     }
     xSemaphoreGive(_sendMutex);
+}
+
+size_t WebTransport::txSpace() const {
+    if (!_connected || !_mutex) return 0;
+    if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5)) != pdTRUE) return 0;   // busy: "no room yet"
+    size_t used = _txBuf.size();
+    xSemaphoreGive(_mutex);
+    return (used >= MAX_TX) ? 0 : (MAX_TX - used);
 }
 
 void WebTransport::flush() { drain(); }

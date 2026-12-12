@@ -113,6 +113,17 @@ async function test(name, fn) {
     await S().waitFrame((f) => f.cmd === BC.PONG);
   });
 
+  await test('VERSION_QUERY is answered with link protocol 1.0 and the supported features', async () => {
+    S().send(makeFrame(OP.VERSION_QUERY));
+    const f = await S().waitFrame((f) => f.cmd === BC.VERSION);
+    const p = Array.from(f.payload);
+    assert.strictEqual(p.length, 8);
+    assert.deepStrictEqual(p.slice(0, 4), [1, 0, 0, 0]);                                 // 1.0, reserved 0
+    const caps = (p[4] | (p[5] << 8) | (p[6] << 16) | (p[7] << 24)) >>> 0;
+    assert.strictEqual(caps & 0x1F, 0x1F);                                               // bitmaps, touch, keys, title
+    assert.strictEqual(caps & 0x60, 0);                                                  // no custom fonts / UTF-8 yet
+  });
+
   console.log('Touch');
   await test('no touch events are sent until the sketch sends TOUCH_BEGIN', async () => {
     ptr('pointerdown', 111, 57); ptr('pointerup', 111, 57);
@@ -190,6 +201,26 @@ async function test(name, fn) {
     await until(() => lastFrame().w === 4 && lastFrame().px[0] === lut[0x07E0], 1500, 'frame after reconnect');
   });
 
+  console.log('Reconnect');
+  await test('a plain close still reconnects by itself', async () => {
+    const before = sessions.length;
+    S().close();
+    await until(() => sessions.length > before, 4000, 'auto reconnect');
+  });
+
+
+  console.log('Replaced by another viewer');
+  await test('close code 4001 stops auto-reconnect and says to refresh', async () => {
+    const before = sessions.length;
+    S().close(4001);
+    await until(() => /took over/.test(document.getElementById('conn').textContent), 1500, 'replaced status');
+    await new Promise((r) => setTimeout(r, 1500));                       // longer than the first retry delays
+    assert.strictEqual(sessions.length, before, 'must not reconnect by itself');
+    const msg = document.getElementById('msg');
+    assert.ok(!msg.hidden && /refresh to get it back/.test(msg.textContent), 'refresh message shown');
+    assert.ok(!document.querySelector('#msg button'), 'no button');
+    // Refreshing the page is a new page load and connects again; it cannot be done from this harness.
+  });
   console.log(`\n${pass} passed, ${fail} failed`);
   window.close();
   await mock.close();

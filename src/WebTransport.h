@@ -13,6 +13,11 @@
 //  Browser option: http://host/?flush=50 sets the idle auto-present time in ms.
 // -----------------------------------------------------------------------------
 #include <Arduino.h>
+#if defined(__has_include)
+#  if __has_include("esp_bt.h")
+#    include "esp_bt.h"
+#  endif
+#endif
 #include <functional>
 #include <vector>
 #include <WiFi.h>
@@ -54,11 +59,20 @@ public:
     void reset() override;
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _parser.onTouch(cb); }
 
+    // These match the optional virtuals on newer GraphicsTransport (ESP32PhoneDisplay 1.2+), so
+    // MultiTransport can drive this transport. No `override` keyword on purpose: the library
+    // still compiles against ESP32PhoneDisplay 1.1.x, where they are ordinary members.
     void onConnected(std::function<void()> cb)             { _onConnected = cb; }
     void onDisconnected(std::function<void()> cb)          { _onDisconnected = cb; }
     void onKey(std::function<void(uint8_t)> cb)            { _parser.onKey(cb); }
     void onRedrawRequest(std::function<void()> cb)         { _parser.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb)  { _parser.onDisplayAvailable(cb); }
+    void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _parser.onVersion(cb); }
+
+    // MultiTransport hooks (same note as above). Free room in the transmit buffer, never
+    // blocks; and closing the browser connection (the page reconnects by itself).
+    size_t txSpace() const;
+    void   disconnectClient() { dropClient("disconnectClient"); }
     bool isClientConnected() const { return _connected; }
     String url() const;
 
@@ -70,11 +84,27 @@ private:
     static constexpr uint32_t DRAIN_MS  = 10;
     static constexpr uint32_t WAIT_MS   = 10000;   // backpressure: block the sketch rather than drop a frame (a dropped frame corrupts the picture)
 
+    static constexpr uint16_t WS_CLOSE_REPLACED = 4001;   // WebSocket close code: another browser took over (private-use range)
     static constexpr uint32_t DEAD_MS   = 9000;    // no inbound byte (pongs arrive every 3 s) -> drop the connection
 
     void applyPowerSave() {
         if (!_started) return;
-        WiFi.setSleep(_powerSave && (!_connected || _sleepWhileConnected));
+        bool sleep = _powerSave && (!_connected || _sleepWhileConnected);
+        if (!sleep && bluetoothActive()) {
+            // WiFi and BLE share the radio: ESP-IDF aborts if modem sleep is off while BLE is on.
+            static bool told = false;
+            if (!told) { told = true; Serial.println("[Web] BLE is active: keeping WiFi modem sleep on (required by ESP-IDF)"); }
+            sleep = true;
+        }
+        WiFi.setSleep(sleep);
+    }
+    static bool bluetoothActive() {
+#if defined(__has_include)
+#  if __has_include("esp_bt.h")
+        return esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_IDLE;
+#  endif
+#endif
+        return false;
     }
     void dropClient(const char *why);
     void startSoftAP();
