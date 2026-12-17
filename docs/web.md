@@ -15,3 +15,14 @@ When the ESP32 sends `VERSION_QUERY` (0x0B, ESP32PhoneDisplay 1.2 and newer, thr
 ## One browser at a time
 
 The ESP32 serves one browser. When a second tab (or another phone) opens the page, the newest connection wins and the ESP32 closes the old WebSocket with close code **4001** ("replaced"). The old page does not reconnect by itself, which would just take the display back and start a tug of war; it shows "Another browser took over the display - refresh to get it back". Refreshing the page connects again and takes the display back. Other disconnects (network loss, ESP32 reset) still reconnect automatically with backoff. The same rule applies if the iPhone app and a browser share a `MultiTransport`: they are different transports, so both stay connected.
+
+## Access point only (no router)
+
+`transport.setSoftAP("Remote_GFX", nullptr, 0)` makes the board open its own WiFi network (open, no password) and never try a station connection. Phones and laptops join it and open `http://192.168.4.1/` (or `http://<hostname>.local/`).
+
+`transport.setCaptiveHelpers(true)` (call before `begin()`) adds two things for people who join:
+
+- any name typed in a browser reaches the board (a small DNS server answers every name with the board's address), for example `http://gfx`;
+- the "is there internet?" probes of iOS, Android, Windows and Firefox are answered as "yes", so the phone keeps using this network instead of switching to mobile data. Any other path is redirected to the display page.
+
+`WiFiTransport` (ESP32PhoneDisplay 1.2 or newer, same `setSoftAP(..., 0)` call) can share the access point, so the iPhone app can connect by WiFi at the same time. The access point allows up to 8 stations; the page serves one browser at a time (the newest wins).

@@ -21,6 +21,7 @@
 #include <functional>
 #include <vector>
 #include <WiFi.h>
+#include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
 #include <GraphicsTransport.h>
 #include <BackChannelParser.h>
@@ -33,7 +34,19 @@ public:
                  const char *hostname = "esp32-display", uint16_t port = 80);
 
     // Optional: start a SoftAP if the station connection fails within staTimeoutMs.
+    // staTimeoutMs == 0: access point only, no station connection is tried (apPassword nullptr =
+    // open network).  WiFiTransport (ESP32PhoneDisplay) can use the same access point: whichever
+    // begin() runs first starts it, the other shares it.
     void setSoftAP(const char *apSsid, const char *apPassword, uint32_t staTimeoutMs = 15000);
+
+    // Access point helpers for phones and laptops that join it (call before begin(); no effect
+    // when the board is on a normal WiFi network):
+    //   * any name typed in a browser (http://gfx, http://anything.com) reaches this board, and
+    //   * the "is there internet?" probes that iOS, Android, Windows and Firefox send are answered
+    //     as "yes", so the phone stays on this network instead of switching to mobile data.
+    // Anything else typed after a name is redirected to the display page.
+    void setCaptiveHelpers(bool on = true) { _captive = on; }
+    bool isApMode() const { return _apMode; }
     void setDeviceName(const char *name) { _hostname = name; }
     // WiFi power saving. Default: modem sleep while no browser is connected, radio
     // awake while one is (inbound pongs/touch are otherwise delayed 100-300 ms).
@@ -119,6 +132,8 @@ private:
     const char *_apSsid = nullptr, *_apPassword = nullptr;
     uint32_t    _staTimeoutMs = 15000;
     bool        _powerSave = true, _sleepWhileConnected = false, _started = false, _apMode = false;
+    bool        _captive = false, _dnsOn = false;
+    DNSServer   _dns;
 
     AsyncWebServer _server;
     AsyncWebSocket _ws;

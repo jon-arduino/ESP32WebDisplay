@@ -1,6 +1,7 @@
 #include "WebTransport.h"
 #include "web/WebDisplayPage.h"
 #include <ESPmDNS.h>
+#include <esp_wifi.h>
 
 // AsyncWebSocketClient::binary() returns bool in current ESPAsyncWebServer forks and void in older ones.
 template <class C> static auto wsEnqueued(C *c, const uint8_t *d, size_t n, int) -> decltype(static_cast<bool>(c->binary(d, n))) { return c->binary(d, n); }
@@ -17,9 +18,22 @@ String WebTransport::url() const {
     return "http://" + ip.toString() + (_port == 80 ? "" : ":" + String(_port)) + "/";
 }
 
+// True when the access point is already up with this name (the phone transport may have started it).
+static bool softApRunningAs(const char *ssid) {
+    wifi_mode_t mode;
+    if (esp_wifi_get_mode(&mode) != ESP_OK || (mode != WIFI_MODE_AP && mode != WIFI_MODE_APSTA)) return false;
+    wifi_config_t cfg;
+    if (esp_wifi_get_config(WIFI_IF_AP, &cfg) != ESP_OK) return false;
+    size_t n = strlen(ssid);
+    return cfg.ap.ssid_len == n && memcmp(cfg.ap.ssid, ssid, n) == 0;
+}
+
 void WebTransport::startSoftAP() {
+    if (softApRunningAs(_apSsid)) { _apMode = true; return; }          // shared with WiFiTransport
     WiFi.mode(WIFI_AP);
-    if (!WiFi.softAP(_apSsid, _apPassword)) { Serial.println("[Web] SoftAP failed"); return; }
+    if (!WiFi.softAP(_apSsid, _apPassword, 1, 0, 8)) { Serial.println("[Web] SoftAP failed"); return; }   // channel 1, visible, up to 8 stations
+    IPAddress ip(192, 168, 4, 1);                                       // same as WiFiTransport: phones get this board as gateway and DNS
+    WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0));
     _apMode = true;
 }
 
@@ -29,6 +43,11 @@ void WebTransport::begin() {
     _txBuf.reserve(4096);
 
     WiFi.persistent(false);
+    const bool apOnly = _apSsid && _staTimeoutMs == 0;      // no station connection at all
+    if (apOnly) {
+        startSoftAP();
+        if (_captive && _apMode) { _dns.start(53, "*", WiFi.softAPIP()); _dnsOn = true; }   // every name -> this board
+    } else {
     WiFi.mode(_apSsid ? WIFI_AP_STA : WIFI_STA);
     WiFi.setHostname(_hostname.c_str());      // after mode(): the STA interface exists now
     WiFi.setAutoReconnect(true);
@@ -51,12 +70,14 @@ void WebTransport::begin() {
         }
         delay(500); Serial.print(".");
     }
+    if (_captive && _apMode) { _dns.start(53, "*", WiFi.softAPIP()); _dnsOn = true; }
+    }   // station / access point
     Serial.println("\n[Web] WiFi up");
     if (MDNS.begin(_hostname.c_str())) MDNS.addService("http", "tcp", _port);
     startServer();
     _started = true;
     applyPowerSave();                      // idle: modem sleep; connected: awake
-    xTaskCreatePinnedToCore(taskThunk, "webTx", 4096, this, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(taskThunk, "webTx", 6144, this, 1, nullptr, 0);
     Serial.printf("\n[Web] Open %s  (or http://%s.local/)\n", url().c_str(), _hostname.c_str());
 }
 
@@ -71,7 +92,22 @@ void WebTransport::startServer() {
         res->addHeader("Cache-Control", "no-cache");
         r->send(res);
     });
-    _server.onNotFound([](AsyncWebServerRequest *r) { r->send(404, "text/plain", "not found"); });
+    if (_captive) {
+        // Phones and laptops probe a known URL to learn whether the network has internet.  Answering
+        // like the real server makes them keep using this network; the DNS server sends every name here.
+        _server.onNotFound([](AsyncWebServerRequest *r) {
+            const String u = r->url();
+            if (u == "/generate_204" || u == "/gen_204")                 { r->send(204); return; }                       // Android, Chrome
+            if (u == "/hotspot-detect.html" || u == "/library/test/success.html")                                         // iOS, macOS
+                { r->send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"); return; }
+            if (u == "/connecttest.txt") { r->send(200, "text/plain", "Microsoft Connect Test"); return; }               // Windows
+            if (u == "/ncsi.txt")        { r->send(200, "text/plain", "Microsoft NCSI"); return; }                        // Windows (older)
+            if (u == "/success.txt")     { r->send(200, "text/plain", "success\n"); return; }                             // Firefox
+            r->redirect("/");                                                                                            // any other path: the display page
+        });
+    } else {
+        _server.onNotFound([](AsyncWebServerRequest *r) { r->send(404, "text/plain", "not found"); });
+    }
     _server.begin();
 }
 
@@ -195,6 +231,7 @@ void WebTransport::taskThunk(void *p) {
     for (;;) {
         self->drain();
         self->_ws.cleanupClients();
+        if (self->_dnsOn) self->_dns.processNextRequest();
         static uint32_t lastStat = 0;
         if (self->_statsMs && self->_connected && millis() - lastStat >= self->_statsMs) {
             lastStat = millis();
