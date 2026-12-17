@@ -73,7 +73,7 @@ static void boBoxed(int16_t x, int16_t y, const char *s, uint8_t size, uint16_t 
 {
     int16_t w = (int16_t)strlen(s) * 6 * size, h = 8 * size;
     if (x < 0) x = (DISP_W - w) / 2;
-    display.fillRect(x - 4, y - 2, w + 8, h + 4, bg);
+    fillRectClip(x - 4, y - 2, w + 8, h + 4, bg);
     text(x, y, size, fg, s);
 }
 
@@ -97,7 +97,7 @@ static void boAutoBox()
 
 static void boHeader()
 {
-    display.fillRect(0, 0, DISP_W, BO_SCORE_SIZE, BO_HEADER_COLOR);
+    fillRectClip(0, 0, DISP_W, BO_SCORE_SIZE, BO_HEADER_COLOR);
     boLives();
     button(BO_MENU, RED, WHITE, 2, "MENU");
     boAutoBox();
@@ -106,7 +106,7 @@ static void boHeader()
 
 static void boBrick(int x, int row, uint16_t color)
 {
-    display.fillRect(bo.brickwidth * x + boGame->brickGap,
+    fillRectClip(bo.brickwidth * x + boGame->brickGap,
                      bo.walltop + bo.brickheight * row + boGame->brickGap,
                      bo.brickwidth  - boGame->brickGap * 2,
                      bo.brickheight - boGame->brickGap * 2, color);
@@ -114,22 +114,22 @@ static void boBrick(int x, int row, uint16_t color)
 
 static void boPlayer()
 {
-    display.fillRect(bo.playerx, bo.bottom, boGame->playerwidth, boGame->playerheight, YELLOW);
+    fillRectClip(bo.playerx, bo.bottom, boGame->playerwidth, boGame->playerheight, YELLOW);
     if (bo.playerx < bo.playerxold)
-        display.fillRect(bo.playerx + boGame->playerwidth, bo.bottom,
+        fillRectClip(bo.playerx + boGame->playerwidth, bo.bottom,
                          abs(bo.playerx - bo.playerxold), boGame->playerheight, BLACK);
     else
-        display.fillRect(bo.playerxold, bo.bottom,
+        fillRectClip(bo.playerxold, bo.bottom,
                          abs(bo.playerx - bo.playerxold), boGame->playerheight, BLACK);
 }
 
 static void boBall(int x, int y, int xold, int yold, int size)
 {
-    if      (xold <= x && yold <= y) { display.fillRect(xold, yold, size, y - yold, BLACK); display.fillRect(xold, yold, x - xold, size, BLACK); }
-    else if (xold >= x && yold >= y) { display.fillRect(x + size, yold, xold - x, size, BLACK); display.fillRect(xold, y + size, size, yold - y, BLACK); }
-    else if (xold <= x && yold >= y) { display.fillRect(xold, yold, x - xold, size, BLACK); display.fillRect(xold, y + size, size, yold - y, BLACK); }
-    else                             { display.fillRect(xold, yold, size, y - yold, BLACK); display.fillRect(x + size, yold, xold - x, size, BLACK); }
-    display.fillRect(x, y, size, size, YELLOW);
+    if      (xold <= x && yold <= y) { fillRectClip(xold, yold, size, y - yold, BLACK); fillRectClip(xold, yold, x - xold, size, BLACK); }
+    else if (xold >= x && yold >= y) { fillRectClip(x + size, yold, xold - x, size, BLACK); fillRectClip(xold, y + size, size, yold - y, BLACK); }
+    else if (xold <= x && yold >= y) { fillRectClip(xold, yold, x - xold, size, BLACK); fillRectClip(xold, y + size, size, yold - y, BLACK); }
+    else                             { fillRectClip(xold, yold, size, y - yold, BLACK); fillRectClip(x + size, yold, xold - x, size, BLACK); }
+    fillRectClip(x, y, size, size, YELLOW);
 }
 
 // The whole board from the game state: used for a new level, and when a display joins.
@@ -143,7 +143,7 @@ static void boDrawBoard()
     bo.playerxold = bo.playerx;
     boPlayer();
     int bx = bo.ballx >> boGame->exponent, by = bo.bally >> boGame->exponent;
-    display.fillRect(bx, by, boGame->ballsize, boGame->ballsize, YELLOW);
+    fillRectClip(bx, by, boGame->ballsize, boGame->ballsize, YELLOW);
     bo.ballxold = bo.ballx;
     bo.ballyold = bo.bally;
 }

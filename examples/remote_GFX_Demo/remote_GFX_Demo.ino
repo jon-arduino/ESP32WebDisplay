@@ -93,6 +93,18 @@ static void textCentered(const Rect &r, uint8_t size, uint16_t color, const char
     text(r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, size, color, s);
 }
 
+// fillRect that stays inside the screen.  A real TFT clips a rectangle that runs past the edge; the
+// iPhone app ignores the whole rectangle instead, so a box that is a few pixels too wide would never
+// be drawn there.  Every rectangle that may touch an edge goes through this.
+static void fillRectClip(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > DISP_W) w = DISP_W - x;
+    if (y + h > DISP_H) h = DISP_H - y;
+    if (w > 0 && h > 0) display.fillRect(x, y, w, h, color);
+}
+
 static void button(const Rect &r, uint16_t fill, uint16_t textColor, uint8_t size, const char *label)
 {
     display.fillRect(r.x, r.y, r.w, r.h, fill);
