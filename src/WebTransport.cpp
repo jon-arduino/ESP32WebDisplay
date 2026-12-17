@@ -2,6 +2,12 @@
 #include "web/WebDisplayPage.h"
 #include <ESPmDNS.h>
 #include <esp_wifi.h>
+#if defined(__has_include)
+#  if __has_include("esp_netif.h")
+#    include <esp_netif.h>
+#    define GFX_HAVE_ESP_NETIF 1
+#  endif
+#endif
 
 // AsyncWebSocketClient::binary() returns bool in current ESPAsyncWebServer forks and void in older ones.
 template <class C> static auto wsEnqueued(C *c, const uint8_t *d, size_t n, int) -> decltype(static_cast<bool>(c->binary(d, n))) { return c->binary(d, n); }
@@ -28,6 +34,28 @@ static bool softApRunningAs(const char *ssid) {
     return cfg.ap.ssid_len == n && memcmp(cfg.ap.ssid, ssid, n) == 0;
 }
 
+// Make the access point's DHCP server tell joining devices to use this board as their DNS server.
+// Without it a device keeps the DNS server of its other networks (Ethernet, mobile data) and a typed
+// name like http://gfx never reaches the DNSServer below.
+static void offerThisBoardAsDns() {
+#ifdef GFX_HAVE_ESP_NETIF
+    esp_netif_t *ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    if (!ap) return;
+    esp_netif_ip_info_t info;
+    if (esp_netif_get_ip_info(ap, &info) != ESP_OK) return;
+    esp_netif_dns_info_t dns;
+    memset(&dns, 0, sizeof(dns));
+    dns.ip.type = ESP_IPADDR_TYPE_V4;
+    dns.ip.u_addr.ip4 = info.ip;
+    esp_netif_dhcps_stop(ap);
+    esp_netif_set_dns_info(ap, ESP_NETIF_DNS_MAIN, &dns);
+    uint8_t offer = 1;
+    esp_netif_dhcps_option(ap, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof(offer));
+    esp_netif_dhcps_start(ap);
+    Serial.println("[Web] DHCP offers this board as the DNS server");
+#endif
+}
+
 void WebTransport::startSoftAP() {
     if (softApRunningAs(_apSsid)) { _apMode = true; return; }          // shared with WiFiTransport
     WiFi.mode(WIFI_AP);
@@ -46,7 +74,7 @@ void WebTransport::begin() {
     const bool apOnly = _apSsid && _staTimeoutMs == 0;      // no station connection at all
     if (apOnly) {
         startSoftAP();
-        if (_captive && _apMode) { _dns.start(53, "*", WiFi.softAPIP()); _dnsOn = true; }   // every name -> this board
+        if (_captive && _apMode) { offerThisBoardAsDns(); _dns.start(53, "*", WiFi.softAPIP()); _dnsOn = true; }   // every name -> this board
     } else {
     WiFi.mode(_apSsid ? WIFI_AP_STA : WIFI_STA);
     WiFi.setHostname(_hostname.c_str());      // after mode(): the STA interface exists now
@@ -70,7 +98,7 @@ void WebTransport::begin() {
         }
         delay(500); Serial.print(".");
     }
-    if (_captive && _apMode) { _dns.start(53, "*", WiFi.softAPIP()); _dnsOn = true; }
+    if (_captive && _apMode) { offerThisBoardAsDns(); _dns.start(53, "*", WiFi.softAPIP()); _dnsOn = true; }
     }   // station / access point
     Serial.println("\n[Web] WiFi up");
     if (MDNS.begin(_hostname.c_str())) MDNS.addService("http", "tcp", _port);
