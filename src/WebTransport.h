@@ -90,7 +90,7 @@ public:
     String url() const;
 
 private:
-    static constexpr size_t   MAX_TX    = 8192;    // both buffers below are allocated once at this size (no allocation while drawing)
+    static constexpr size_t   MAX_TX    = 24576;
 #ifdef GFX_MAX_FRAME_BYTES
     static_assert(MAX_TX >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the web transmit buffer");
 #endif
@@ -140,8 +140,7 @@ private:
     BackChannelParser _parser;
     SemaphoreHandle_t _mutex = nullptr;       // protects _txBuf
     SemaphoreHandle_t _sendMutex = nullptr;   // serialises drain(): swap + send must be atomic or chunks reorder
-    std::vector<uint8_t> _txBuf;              // being filled by send()
-    std::vector<uint8_t> _outBuf;             // being sent by drain(); swapped with _txBuf, never reallocated
+    std::vector<uint8_t> _txBuf;
     // diagnostics (printed to Serial every 5 s while a browser is connected)
     volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0, _sendFails = 0;
     volatile bool     _connected = false;

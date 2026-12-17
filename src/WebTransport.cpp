@@ -68,8 +68,7 @@ void WebTransport::startSoftAP() {
 void WebTransport::begin() {
     if (!_mutex) _mutex = xSemaphoreCreateMutex();
     if (!_sendMutex) _sendMutex = xSemaphoreCreateMutex();
-    _txBuf.reserve(MAX_TX);               // allocated once: growing a vector while drawing fragments the heap,
-    _outBuf.reserve(MAX_TX);              // and a failed allocation aborts the program (Breakout, 2026-12-17)
+    _txBuf.reserve(4096);
 
     WiFi.persistent(false);
     const bool apOnly = _apSsid && _staTimeoutMs == 0;      // no station connection at all
@@ -213,9 +212,8 @@ void WebTransport::drain() {
     if (!xSemaphoreTake(_sendMutex, pdMS_TO_TICKS(20))) { _skipDrains++; return; }   // another thread is draining
     AsyncWebSocketClient *c = _ws.client(_clientId);
     if (c && c->canSend()) {                                     // else keep buffering
-        _outBuf.clear();
-        if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) { _outBuf.swap(_txBuf); xSemaphoreGive(_mutex); }   // both keep their capacity
-        std::vector<uint8_t> &out = _outBuf;
+        std::vector<uint8_t> out;
+        if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) { out.swap(_txBuf); xSemaphoreGive(_mutex); }
         if (!out.empty()) {
             _bytesOut += out.size();
             if (!wsEnqueued(c, out.data(), out.size())) {      // batch lost: the picture is now inconsistent,
