@@ -11,6 +11,7 @@
 #define BO_GAMES         16
 #define BO_HEADER_COLOR  0x4016
 #define BO_TOUCH_MS      30
+#define BO_SPEED_PCT     150      // ball speed, percent of the original (100 = original, 150 = 1.5x faster)
 
 struct BoGame {
     int ballsize, playerwidth, playerheight, exponent, top, rows, columns, brickGap, lives;
@@ -380,8 +381,9 @@ static void boLoop()
     bo.ballxold   = bo.ballx;
     bo.ballyold   = bo.bally;
 
-    bo.velx = (20 + (bo.score >> 3)) * ((bo.velx > 0) - (bo.velx < 0));
-    bo.vely = (20 + (bo.score >> 3)) * ((bo.vely > 0) - (bo.vely < 0));
+    int speed = ((20 + (bo.score >> 3)) * BO_SPEED_PCT) / 100;         // 1/64 pixel per step; capped by maxV above
+    bo.velx = speed * ((bo.velx > 0) - (bo.velx < 0));
+    bo.vely = speed * ((bo.vely > 0) - (bo.vely < 0));
 
     if (boNoBricks()) {
         if (boLevel < BO_GAMES - 1) boNewGame(boLevel + 1);
