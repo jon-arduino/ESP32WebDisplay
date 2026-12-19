@@ -335,7 +335,7 @@ void setup()
     // Our own WiFi network, open, no station connection at all.
     wifi.setSoftAP(AP_SSID, nullptr, 0);
     web.setSoftAP(AP_SSID, nullptr, 0);
-    web.setCaptiveHelpers(true);              // any name reaches us; phones stay on this network
+    // web.setCaptiveHelpers(true);              // any name reaches us; phones stay on this network
 
     ble.setDeviceName(BLE_NAME);
     ble.begin();         // advertises, waits for the iPhone app
