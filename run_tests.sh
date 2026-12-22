@@ -3,5 +3,5 @@ set -e
 cd "$(dirname "$0")"
 python3 tools/embed_web.py --check
 node test/unit.js
-[ -x test/ref/gfx_ref ] && node test/pixel_exact.js 100 || echo "skip pixel_exact (build test/ref/build.sh)"
+if [ -x test/ref/gfx_ref ]; then node test/pixel_exact.js 100; else echo "skip pixel_exact (build test/ref/build.sh)"; fi
 node test/e2e.js

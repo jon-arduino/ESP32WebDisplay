@@ -40,6 +40,29 @@ function bitmapFrame(cmd, head, data) {
   p.set(h); p.set(data, h.length);
   return makeFrame(cmd, p);
 }
+// A GFXfont as the ESP sends it: { bytes (header + glyph table + bitmaps), fp, define, chunks }.
+const le32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24];
+function packFont(first, last, yAdvance, body) {
+  const bytes = Uint8Array.from([...le16(first, last), yAdvance, ...body]);
+  return { bytes, fp: core.crc32(bytes) };
+}
+function fontFrames(font, slot, chunk = 1024) {
+  const b = font.bytes, count = (b[2] | (b[3] << 8)) - (b[0] | (b[1] << 8)) + 1, frames = [];
+  frames.push(makeFrame(OP.FONT_DEFINE, [slot, ...le32(font.fp), ...b.subarray(0, 5), ...le16(count), ...le32(b.length - 5 - 7 * count)]));
+  for (let o = 5; o < b.length; o += chunk) frames.push(makeFrame(OP.FONT_CHUNK, [slot, ...le32(o - 5), ...b.subarray(o, o + chunk)]));
+  return frames;
+}
+const queryFrame = (id, items) => makeFrame(OP.FONT_QUERY, [id, items.length, ...items.flatMap(([slot, fp]) => [slot, ...le32(fp)])]);
+// Random font: any range, empty glyphs, negative offsets, glyphs wider than their advance.
+function randomFont(ri) {
+  const first = ri(0, 60), last = ri(first, 255), table = [], bits = [];
+  for (let c = first; c <= last; c++) {
+    const empty = ri(0, 9) === 0, w = empty ? 0 : ri(1, 14), h = empty ? 0 : ri(1, 18);
+    table.push(...le16(bits.length), w, h, ri(0, 18), ri(-4, 4) & 255, ri(-20, 4) & 255);
+    for (let i = 0; i < (w * h + 7) >> 3; i++) bits.push(ri(0, 255));
+  }
+  return packFont(first, last, ri(1, 40), [...table, ...bits]);
+}
 const concat = (frames) => {
   const n = frames.reduce((s, f) => s + f.length, 0);
   const out = new Uint8Array(n);
@@ -66,7 +89,17 @@ function genFrames(seed) {
   const len = () => (r() < 0.85 ? ri(-10, M + 30) : ri(-200, 500));
   const rad = () => (r() < 0.9 ? ri(0, 40) : ri(-5, 90));
 
+  const fonts = [];                                      // slot - 1 -> font sent so far
+  const font = () => {
+    const slot = ri(1, 8);
+    const send = !fonts[slot - 1] || r() < 0.2;
+    if (send && slot !== cur) { fonts[slot - 1] = randomFont(ri); frames.push(...fontFrames(fonts[slot - 1], slot, ri(200, 1024))); }
+    cur = r() < 0.3 || !fonts[slot - 1] ? 0 : slot;
+    frames.push(f16(OP.FONT, cur | (r() < 0.2 ? 0x8000 : 0)));
+  };
+  let cur = 0;
   const text = () => {
+    if (r() < 0.6) font();
     if (r() < 0.5) frames.push(f16(OP.TEXT_COLOR, col()));
     else frames.push(f16(OP.TEXT_COLOR_BG, col(), col()));
     frames.push(f8(OP.TEXT_SIZE, ri(0, 5)));
@@ -76,7 +109,8 @@ function genFrames(seed) {
     const n = ri(1, 30);
     for (let i = 0; i < n; i++) {
       const c = r() < 0.7 ? ri(32, 126) : r() < 0.5 ? pick([10, 13, 10]) : r() < 0.4 ? pick([255, 254, 177, 176, 175]) : ri(0, 255);
-      frames.push(f8(OP.WRITE_CHAR, c));
+      // 255 in the classic font: Adafruit_GFX 2.x draws nothing, 1.x a blank cell (as here)
+      frames.push(f8(OP.WRITE_CHAR, c === 255 ? 254 : c));
     }
   };
   const bitmap = () => {
@@ -133,4 +167,4 @@ function runJS(frames, chunkSeed) {
   return { rend, parser };
 }
 
-module.exports = { ROOT, core, OP, OP_NAMES, makeFrame, FrameParser, Renderer, rng, le16, f16, f8, bitmapFrame, concat, genFrames, runJS };
+module.exports = { ROOT, core, OP, OP_NAMES, makeFrame, FrameParser, Renderer, rng, le16, f16, f8, bitmapFrame, concat, packFont, fontFrames, queryFrame, randomFont, genFrames, runJS };

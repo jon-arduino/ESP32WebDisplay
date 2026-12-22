@@ -82,6 +82,14 @@ public:
     void onDisplayAvailable(std::function<void(bool)> cb)  { _parser.onDisplayAvailable(cb); }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _parser.onVersion(cb); }
 
+#ifdef GFX_FONT_SLOTS   // ESP32PhoneDisplay 1.3+: fonts sent by the ESP, and which ones the browser keeps
+    void onFontReply(FontReplyFn cb) {
+        _parser.onFontReply([cb](const uint8_t *p, size_t n) { if (cb) cb(0, p, n); });
+    }
+    uint32_t replySources() const { return _connected ? 1u : 0u; }   // one browser, source 0
+    uint32_t linkEpoch() const    { return _linkEpoch; }             // +1 per connection
+#endif
+
     // MultiTransport hooks (same note as above). Free room in the transmit buffer, never
     // blocks; and closing the browser connection (the page reconnects by itself).
     size_t txSpace() const;
@@ -145,6 +153,7 @@ private:
     volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0, _sendFails = 0;
     volatile bool     _connected = false;
     volatile uint32_t _clientId  = 0;
+    volatile uint32_t _linkEpoch = 0;                 // linkEpoch(): bumped on every browser connect
     uint32_t    _statsMs = 0;                         // setStatsInterval(); 0 = no stats line
     volatile uint32_t _lastInMs  = 0;                 // millis() of the last inbound byte (liveness)
     volatile bool     _holdOff = false;               // dropLink(): refuse connections until...
