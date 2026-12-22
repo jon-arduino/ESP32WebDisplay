@@ -17,7 +17,7 @@
 //   (http://remote-gfx.local also works on most phones; with the access point helpers on, ANY name
 //   typed with http:// reaches the board, e.g. http://gfx).
 //
-// Hardware and libraries: ESP32 DevKit V1 + ST7796S 320x480 + FT6336U touch, as in TftBoard.h.
+// Hardware and libraries: ESP32-S3 or DevKit V1 + ST7796S 320x480 + FT6336U touch, as in TftBoard.h.
 // Needs ESP32PhoneDisplay 1.2 or newer with the access point option, and this library.
 // If the sketch is too big for the default partition, choose "Huge APP" (Tools > Partition Scheme).
 //
