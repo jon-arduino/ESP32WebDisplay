@@ -23,7 +23,7 @@ One display owns touch at a time; after 5 s without input another display can ta
 
 ## Build
 
-ESP32 DevKit V1 + ST7796S 320x480 + FT6336U (see `TftBoard.h`). Needs ESP32PhoneDisplay and ESP32WebDisplay with the access point option (`setSoftAP(ssid, nullptr, 0)`, `setCaptiveHelpers()`), Adafruit GFX, Adafruit BusIO, "Adafruit ST7735 and ST7789 Library", NimBLE-Arduino, AsyncTCP, ESPAsyncWebServer. Choose the "Huge APP" partition scheme. With `run_example2` the `pio_env` file picks the `esp32tft` environment.
+ESP32-S3 (N16R8) or ESP32 DevKit V1 + ST7796S 320x480 + FT6336U (see `TftBoard.h`). Needs ESP32PhoneDisplay and ESP32WebDisplay with the access point option (`setSoftAP(ssid, nullptr, 0)`, `setCaptiveHelpers()`), Adafruit GFX, Adafruit BusIO, "Adafruit ST7735 and ST7789 Library", NimBLE-Arduino, AsyncTCP, ESPAsyncWebServer. Choose the "Huge APP" partition scheme. With `run_example2` the `pio_env` file picks the `esp32tft` environment.
 
 **ESP32-S3 (N16R8):** `TftBoard.h` picks the S3 pins automatically when the board is an ESP32-S3: SCK 18, MOSI 8, LCD_RS 9, LCD_RST 10, LCD_CS 11, backlight 17, touch SDA 6, SCL 15, RST 7 (INT 5 is not used). For PlatformIO use a board with 16 MB flash and octal PSRAM, e.g. `board = esp32-s3-devkitc-1` with `board_build.arduino.memory_type = qio_opi`, `board_upload.flash_size = 16MB`, `board_build.partitions = default_16MB.csv`. The BOOT button is GPIO 0 on S3 boards too.
 

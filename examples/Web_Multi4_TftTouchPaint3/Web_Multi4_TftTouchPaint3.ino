@@ -6,7 +6,7 @@
 // it directly (no decoding, no buffering).  Its touch panel is added with transport.setLocalTouch();
 // the sketch reads touch from ts as always.  Everything the sketch draws appears on all four.
 //
-// Hardware and libraries: see TftBoard.h (ESP32 DevKit V1, ST7796S, FT6336U).  First start asks
+// Hardware and libraries: see TftBoard.h (ESP32-S3 or DevKit V1, ST7796S, FT6336U).  First start asks
 // for four taps on crosshairs on the TFT (skipped if ESP32RemoteTFT already calibrated this board).
 // If the sketch is too big for the default partition, choose "Huge APP" (Tools > Partition Scheme).
 //
@@ -58,7 +58,7 @@ const char *WIFI_SSID = "YOUR_SSID";
 const char *WIFI_PASS = "YOUR_PASSWORD";
 
 // ── Test controls ─────────────────────────────────────────────────────────────
-#define TEST_BUTTON_PIN  0     // DevKit BOOT button (GPIO0).  -1 = console only.
+#define TEST_BUTTON_PIN  0     // BOOT button (GPIO0 on S3 and DevKit).  -1 = console only.
 
 // ── Objects ───────────────────────────────────────────────────────────────────
 BleTransport      ble;
