@@ -4,7 +4,7 @@
 const assert = require('assert');
 const { JSDOM } = require('jsdom');
 const { startMockServer } = require('../tools/mock_server');
-const { core, OP, makeFrame, f16, f8 } = require('./lib');
+const { core, OP, makeFrame, f16, f8, randomFont, fontFrames, queryFrame } = require('./lib');
 const { BC } = core;
 const lut = core.makeLut();
 
@@ -26,6 +26,8 @@ async function test(name, fn) {
   const dom = await JSDOM.fromURL(`http://127.0.0.1:${mock.port}/?flush=50`, {
     runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
     beforeParse(window) {
+      // Test hook: catch the page's font store when it first uses its Map (nothing is exported by the page).
+      window.Map = class extends window.Map { constructor(...x) { super(...x); (window.testMaps = window.testMaps || []).push(this); } };
       window.TextDecoder = TextDecoder;                 // jsdom does not expose it; browsers do
       window.HTMLCanvasElement.prototype.getContext = function () {
         return {
@@ -121,7 +123,28 @@ async function test(name, fn) {
     assert.deepStrictEqual(p.slice(0, 4), [1, 0, 0, 0]);                                 // 1.0, reserved 0
     const caps = (p[4] | (p[5] << 8) | (p[6] << 16) | (p[7] << 24)) >>> 0;
     assert.strictEqual(caps & 0x1F, 0x1F);                                               // bitmaps, touch, keys, title
-    assert.strictEqual(caps & 0x60, 0);                                                  // no custom fonts / UTF-8 yet
+    assert.strictEqual(caps & 0x260, 0x220);                                             // sent fonts and a font cache, no UTF-8 yet
+  });
+
+  console.log('Fonts');
+  const font = randomFont((lo, hi) => (lo + hi) >> 1), KEY = 'esp32wd.font.' + font.fp.toString(16).padStart(8, '0');
+  const ask = async (id) => { S().send(queryFrame(id, [[1, font.fp]])); return (await S().waitFrame((f) => f.cmd === BC.FONT_HAVE && f.payload[0] === id)).payload[1]; };
+  await test('FONT_QUERY: not kept, then kept after the ESP sent the font; it is stored in the browser', async () => {
+    assert.strictEqual(await ask(1), 0);
+    S().sendFrames(fontFrames(font, 1));
+    assert.strictEqual(await ask(2), 1);
+    const v = window.localStorage.getItem(KEY);
+    assert.deepStrictEqual(Buffer.from(v.slice(v.indexOf(':') + 1), 'base64'), Buffer.from(font.bytes));
+  });
+  await test('a page that is opened later finds the font in storage', async () => {
+    window.testMaps.forEach((m) => m.clear());                                           // same storage, memory emptied
+    assert.strictEqual(await ask(3), 1);
+  });
+  await test('storage stays under its limit, oldest fonts first', async () => {
+    window.localStorage.setItem('esp32wd.font.00000001', '1:' + 'A'.repeat(1499000));     // an old, huge entry
+    S().sendFrames(fontFrames(randomFont((lo, hi) => (hi === 255 ? 200 : (lo + hi) >> 1)), 2));
+    await until(() => !window.localStorage.getItem('esp32wd.font.00000001'), 1000, 'oldest font dropped');
+    assert.ok(window.localStorage.getItem(KEY), 'the newer font stays');
   });
 
   console.log('Touch');

@@ -157,6 +157,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         _parser.reset();
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
         _lastInMs = millis();
+        _linkEpoch = _linkEpoch + 1;
         _connected = true;
         applyPowerSave();                                  // browser connected: radio awake
         Serial.printf("[Web] browser connected from %s\n", c->remoteIP().toString().c_str());

@@ -15,7 +15,7 @@ if (!fs.existsSync(ref)) {
 }
 
 function runRef(frames, limit) {
-  const inp = path.join(outDir, 'stream.bin'), out = path.join(outDir, 'ref.bin');
+  const inp = path.join(outDir, `stream-${process.pid}.bin`), out = path.join(outDir, `ref-${process.pid}.bin`);
   fs.writeFileSync(inp, concat(frames));
   execFileSync(ref, limit === undefined ? [inp, out] : [inp, out, String(limit)]);
   const b = fs.readFileSync(out);
@@ -58,5 +58,6 @@ for (let seed = first; seed < first + N; seed++) {
   }
   if (failures >= 5) { console.log('stopping after 5 failures'); break; }
 }
+for (const f of ['stream', 'ref']) fs.rmSync(path.join(outDir, `${f}-${process.pid}.bin`), { force: true });
 console.log(failures ? `FAILED: ${failures} stream(s) differ` : `OK: ${N} random streams (${cmds} commands) are pixel-identical to Adafruit_GFX`);
 process.exit(failures ? 1 : 0);

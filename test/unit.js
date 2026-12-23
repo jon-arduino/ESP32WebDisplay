@@ -1,7 +1,7 @@
 'use strict';
 // Unit tests for the DOM-free core: parser, colour conversion, presentation, control opcodes.
 const assert = require('assert');
-const { core, OP, makeFrame, FrameParser, Renderer, f16, f8, concat, rng, genFrames, runJS } = require('./lib');
+const { core, OP, makeFrame, FrameParser, Renderer, f16, f8, concat, rng, genFrames, runJS, randomFont, fontFrames, queryFrame } = require('./lib');
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -188,6 +188,65 @@ test('CLOSE_DISPLAY clears the screen and notifies', () => {
   r.exec(OP.CLOSE, new Uint8Array(0));
   assert.ok(r.fb.every(v => v === 0));
   assert.ok(ev.some(e => e[0] === 'close'));
+});
+
+console.log('Fonts sent by the ESP');
+const seeded = (seed) => { const r = rng(seed); return (lo, hi) => lo + Math.floor(r() * (hi - lo + 1)); };
+const feed = (r, frames) => { const p = new FrameParser((c, d) => r.exec(c, d)); p.feed(concat(frames)); };
+const withFonts = (store) => { const have = []; const r = new Renderer({ fontHave: (id, bits) => have.push([id, bits]) }, store); feed(r, [f16(OP.BEGIN, 64, 64)]); return { r, have }; };
+const fontA = randomFont(seeded(1)), fontB = randomFont(seeded(2));
+test('crc32 is the zlib CRC-32', () => assert.strictEqual(core.crc32(Buffer.from('123456789')), 0xCBF43926));
+test('a font is used only when every byte has arrived and the fingerprint matches', () => {
+  const { r } = withFonts(), frames = fontFrames(fontA, 3, 300);
+  feed(r, frames.slice(0, -1));
+  assert.strictEqual(r.slots[3], null);
+  feed(r, frames.slice(-1));
+  assert.ok(r.slots[3]);
+  const bad = { bytes: fontB.bytes, fp: fontB.fp ^ 1 };
+  feed(r, fontFrames(bad, 3));
+  assert.strictEqual(r.slots[3], null);
+  assert.strictEqual(r.stats.bad, 1);
+});
+test('a missing chunk drops the transfer; sending the font again works', () => {
+  const { r } = withFonts(), frames = fontFrames(fontB, 1, 100);
+  feed(r, [...frames.slice(0, 2), ...frames.slice(3)]);
+  assert.strictEqual(r.slots[1], null);
+  feed(r, frames);
+  assert.ok(r.slots[1]);
+});
+test('FONT_QUERY answers which fonts are kept, fills their slots and empties the others', () => {
+  const { r, have } = withFonts();
+  feed(r, [queryFrame(7, [[1, fontA.fp], [2, fontB.fp]])]);
+  feed(r, [...fontFrames(fontB, 5), queryFrame(8, [[1, fontA.fp], [2, fontB.fp]]), queryFrame(9, [[2, fontA.fp]])]);
+  assert.deepStrictEqual(have, [[7, 0], [8, 2], [9, 0]]);
+  assert.strictEqual(r.slots[1], null);
+  assert.strictEqual(r.slots[2], null);
+  assert.ok(r.slots[5]);
+});
+test('a kept font that is damaged is not used', () => {
+  const b = fontA.bytes.slice(); b[20] ^= 1;
+  const { r, have } = withFonts(new Map([[fontA.fp, b]]));
+  feed(r, [queryFrame(1, [[1, fontA.fp]])]);
+  assert.deepStrictEqual(have, [[1, 0]]);
+});
+test('setFont moves the baseline by 6 like Adafruit_GFX, except with the restore bit', () => {
+  const { r } = withFonts();
+  feed(r, [...fontFrames(fontA, 1), f16(OP.CURSOR, 0, 20), f16(OP.FONT, 1)]);
+  assert.strictEqual(r.cy, 26);
+  feed(r, [f16(OP.FONT, 1)]); assert.strictEqual(r.cy, 26);
+  feed(r, [f16(OP.FONT, 0)]); assert.strictEqual(r.cy, 20);
+  feed(r, [f16(OP.FONT, 0x8001)]); assert.strictEqual(r.cy, 20);
+});
+test('a selected font that never arrived falls back to the classic font', () => {
+  const { r } = withFonts();
+  feed(r, [f16(OP.FONT, 4), f16(OP.CURSOR, 0, 0), f8(OP.WRITE_CHAR, 65)]);
+  assert.strictEqual(r.cx, 6);
+});
+test('bad slots and sizes are counted, never thrown', () => {
+  const { r } = withFonts();
+  feed(r, [f16(OP.FONT, 9), ...fontFrames(fontA, 9).slice(0, 1), ...fontFrames(fontA, 0).slice(0, 1), makeFrame(OP.FONT_QUERY, [1, 5]),
+    makeFrame(OP.FONT_DEFINE, [1, 0, 0, 0, 0, 32, 0, 126, 0, 10, 95, 0, 255, 255, 255, 255])]);
+  assert.strictEqual(r.stats.bad, 5);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

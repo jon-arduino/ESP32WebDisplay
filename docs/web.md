@@ -10,7 +10,9 @@
 
 ## Version query
 
-When the ESP32 sends `VERSION_QUERY` (0x0B, ESP32PhoneDisplay 1.2 and newer, through `MultiTransport`), the page answers `VERSION` (0xE3): link protocol 1.0 and the features it implements (bitmaps, touch, keys, title; not yet custom fonts or UTF-8). See the ESP32PhoneDisplay `docs/protocol.md`. An older ESP32 library never sends the query.
+When the ESP32 sends `VERSION_QUERY` (0x0B, ESP32PhoneDisplay 1.2 and newer, through `MultiTransport`), the page answers `VERSION` (0xE3): link protocol 1.0 and the features it implements (bitmaps, touch, keys, title, custom fonts, a font cache; not yet UTF-8). See the ESP32PhoneDisplay `docs/protocol.md`. An older ESP32 library never sends the query.
+
+**Custom fonts.** With ESP32PhoneDisplay 1.3 or newer, `display.setFont(&FreeSans12pt7b)` (any Adafruit `GFXfont`, or your own) works in the browser. The board sends a font the first time it is needed; the page checks it, and keeps it in the browser's local storage (about 1.5 MB, the least recently used fonts go first). After a reload the board asks which fonts are kept and sends only the missing ones. If the browser blocks local storage, fonts last until the page is closed.
 
 ## One browser at a time
 
