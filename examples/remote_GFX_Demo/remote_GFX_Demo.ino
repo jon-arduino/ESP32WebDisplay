@@ -117,6 +117,10 @@ static void button(const Rect &r, uint16_t fill, uint16_t textColor, uint8_t siz
 
 // ── Connection status ─────────────────────────────────────────────────────────
 enum LinkState : uint8_t { LS_STARTING, LS_AVAILABLE, LS_CONNECTED, LS_DISCONNECTED };
+// Declared here so PlatformIO, which writes prototypes near the top of an .ino, does not put these
+// two above LinkState.
+static const char *stateName(LinkState s);
+static uint16_t stateColor(LinkState s);
 
 struct Link {
     const char *label;
