@@ -68,7 +68,7 @@ void WebTransport::startSoftAP() {
 void WebTransport::begin() {
     if (!_mutex) _mutex = xSemaphoreCreateMutex();
     if (!_sendMutex) _sendMutex = xSemaphoreCreateMutex();
-    _txBuf.reserve(4096);
+    if (!_tx.begin(MAX_TX)) Serial.println("[Web] not enough memory for the transmit buffer");
 
     WiFi.persistent(false);
     const bool apOnly = _apSsid && _staTimeoutMs == 0;      // no station connection at all
@@ -155,7 +155,11 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         }
         _clientId = c->id();
         _parser.reset();
-        if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {      // start at the newest end of the buffer
+            _tx.removeReader(_reader);
+            _reader = _tx.addReader();
+            xSemaphoreGive(_mutex);
+        }
         _lastInMs = millis();
         _linkEpoch = _linkEpoch + 1;
         _connected = true;
@@ -167,7 +171,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         if (c->id() == _clientId) {
             _connected = false;
             applyPowerSave();                              // no browser: back to modem sleep
-            if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
+            if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _tx.removeReader(_reader); _reader = -1; xSemaphoreGive(_mutex); }
             Serial.println("[Web] browser disconnected");
             if (_onDisconnected) _onDisconnected();
         }
@@ -189,10 +193,9 @@ void WebTransport::send(const uint8_t *data, uint16_t len) {
     uint32_t t0 = millis();
     for (;;) {
         xSemaphoreTake(_mutex, portMAX_DELAY);
-        if (_txBuf.size() + len <= MAX_TX) {
-            _txBuf.insert(_txBuf.end(), data, data + len);
+        if (_tx.append(data, len)) {
             _bytesIn += len;
-            if (_txBuf.size() > _maxFill) _maxFill = _txBuf.size();
+            if (_tx.pending(_reader) > _maxFill) _maxFill = _tx.pending(_reader);
             xSemaphoreGive(_mutex);
             return;
         }
@@ -214,7 +217,11 @@ void WebTransport::drain() {
     AsyncWebSocketClient *c = _ws.client(_clientId);
     if (c && c->canSend()) {                                     // else keep buffering
         std::vector<uint8_t> out;
-        if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) { out.swap(_txBuf); xSemaphoreGive(_mutex); }
+        if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) {
+            out.resize(_tx.pending(_reader));
+            if (!out.empty()) _tx.read(_reader, out.data(), out.size());
+            xSemaphoreGive(_mutex);
+        }
         if (!out.empty()) {
             _bytesOut += out.size();
             if (!wsEnqueued(c, out.data(), out.size())) {      // batch lost: the picture is now inconsistent,
@@ -229,9 +236,9 @@ void WebTransport::drain() {
 size_t WebTransport::txSpace() const {
     if (!_connected || !_mutex) return 0;
     if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5)) != pdTRUE) return 0;   // busy: "no room yet"
-    size_t used = _txBuf.size();
+    size_t room = _tx.freeSpace();
     xSemaphoreGive(_mutex);
-    return (used >= MAX_TX) ? 0 : (MAX_TX - used);
+    return room;
 }
 
 void WebTransport::flush() { drain(); }
@@ -250,8 +257,10 @@ void WebTransport::dropLink(uint32_t holdOffMs) {
     dropClient("test dropLink");
 }
 
-void WebTransport::reset() {
-    if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _txBuf.clear(); xSemaphoreGive(_mutex); }
+void WebTransport::reset() { clearTx(); }
+
+void WebTransport::clearTx() {
+    if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _tx.clear(); xSemaphoreGive(_mutex); }
 }
 
 void WebTransport::taskThunk(void *p) {
