@@ -1,4 +1,4 @@
-// WebTransport on a PC with a fake browser: order, backpressure, connect, replace, drop.
+// WebTransport on a PC with fake browsers: order, backpressure, connect, drop, history, several at once.
 #include <WebTransport.h>
 #include <vector>
 #include <algorithm>
@@ -21,6 +21,124 @@ static std::vector<uint8_t> join(std::vector<uint8_t> a, const std::vector<uint8
 {
     a.insert(a.end(), b.begin(), b.end());
     return a;
+}
+
+// What a browser sends back.
+static void say(AsyncWebSocket &ws, AsyncWebSocketClient &c, uint8_t cmd, std::vector<uint8_t> p)
+{
+    std::vector<uint8_t> f = {BC_MAGIC, (uint8_t)(p.size() + 1), 0, cmd};
+    f.insert(f.end(), p.begin(), p.end());
+    ws.handler(&ws, &c, WS_EVT_DATA, nullptr, f.data(), f.size());
+}
+
+static void several()
+{
+    WebTransport t("ssid", "password");
+    int joins = 0, leaves = 0, redraws = 0, keys = 0;
+    std::vector<int> shown, touches, have;
+    t.onConnected([&] { joins++; });
+    t.onDisconnected([&] { leaves++; });
+    t.onRedrawRequest([&] { redraws++; });
+    t.onDisplayAvailable([&](bool on) { shown.push_back(on); });
+    t.onKey([&](uint8_t) { keys++; });
+    t.onTouch([&](uint8_t cmd, int16_t, int16_t, uint8_t) { touches.push_back(cmd); });
+    t.onFontReply([&](uint8_t, const uint8_t *p, size_t) { have.push_back(p[1]); });
+    t.begin();
+    AsyncWebSocket &ws = *AsyncWebSocket::last;
+    auto cmd = [](uint8_t op, std::vector<uint8_t> p) {
+        std::vector<uint8_t> f = {0xA5, (uint8_t)(p.size() + 1), 0, op};
+        f.insert(f.end(), p.begin(), p.end());
+        return f;
+    };
+    const auto clear = cmd(GFX_CMD_FILL_SCREEN, {0, 0}), dot = cmd(GFX_CMD_DRAW_PIXEL, {1, 0, 1, 0, 9, 9});
+    const std::vector<uint8_t> at = {5, 0, 6, 0, 128};
+
+    AsyncWebSocketClient a(1), b(2), c(3), d(4), e(5);
+    ws.connect(a);
+    say(ws, a, BC_CMD_DISPLAY_AVAILABLE, {1});
+    CHECK(joins == 1 && shown == std::vector<int>{1});
+    say(ws, a, BC_CMD_FONT_HAVE, {7, 3});               // one browser: its answer goes through
+    send(t, clear);
+    send(t, dot);
+    t.flush();
+    a.got.clear();
+
+    ws.connect(b);                                      // painted alone; the others and the sketch hear nothing
+    say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {1});
+    t.flush();
+    CHECK(t.browserCount() == 2 && a.open && b.open);
+    CHECK(a.got.empty() && !b.got.empty());
+    CHECK(joins == 1 && shown.size() == 1 && redraws == 0);
+    say(ws, a, BC_CMD_FONT_HAVE, {8, 3});               // several: fonts must be sent
+    CHECK((have == std::vector<int>{3, 0}));
+
+    b.got.clear();
+    send(t, dot);                                       // both get what is drawn from now on
+    t.flush();
+    CHECK(a.got == dot && b.got == dot);
+
+    say(ws, a, BC_CMD_KEY1, {});                        // a has the input; b waits until a is idle
+    say(ws, b, BC_CMD_KEY1, {});
+    say(ws, b, BC_CMD_TOUCH_DOWN, at);
+    CHECK(keys == 1 && touches.empty());
+    fakeMs += 5000;
+    say(ws, b, BC_CMD_TOUCH_DOWN, at);
+    say(ws, a, BC_CMD_KEY1, {});
+    CHECK(keys == 1 && (touches == std::vector<int>{BC_CMD_TOUCH_DOWN}));
+
+    say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {0});          // one page hidden: still shown elsewhere
+    say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {1});
+    say(ws, b, BC_CMD_REDRAW_REQUEST, {});
+    CHECK(shown.size() == 1 && redraws == 0);
+
+    ws.connect(c);
+    ws.connect(d);
+    ws.connect(e);                                      // no place left: refused, nobody else disturbed
+    CHECK(t.browserCount() == 4 && !e.open && e.closeCode == 4002);
+    CHECK(a.open && b.open && c.open && d.open);
+    ws.disconnect(e);
+    CHECK(t.browserCount() == 4 && leaves == 0);
+
+    ws.disconnect(b);                                   // its finger is lifted
+    CHECK((touches == std::vector<int>{BC_CMD_TOUCH_DOWN, BC_CMD_TOUCH_UP}) && leaves == 0);
+    ws.disconnect(c);
+    ws.disconnect(d);
+
+    ws.connect(b);                                      // a browser that stops reading is dropped, the other carries on
+    t.flush();
+    a.got.clear();
+    b.ready = false;
+    onDelay = [&] { t.flush(); };
+    for (int i = 0; i < 40; i++) send(t, frame(1000, (uint8_t)i));
+    onDelay = nullptr;
+    t.flush();
+    CHECK(!b.open && a.open && a.got.size() == 40000);
+    ws.disconnect(b);
+
+    ws.connect(b);                                      // disconnectClient(): only the one furthest behind
+    t.flush();
+    b.ready = false;
+    send(t, frame(100, 1));
+    t.flush();
+    t.disconnectClient();
+    CHECK(!b.open && a.open);
+    ws.disconnect(b);
+
+    shown.clear();                                      // no history now: the newcomer needs the sketch
+    b.open = b.ready = true;
+    ws.connect(b);
+    const uint32_t epoch = t.linkEpoch();
+    say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {1});
+    CHECK(shown == std::vector<int>{1} && t.linkEpoch() == epoch + 1);
+
+    shown.clear();
+    say(ws, a, BC_CMD_DISPLAY_AVAILABLE, {0});
+    CHECK(shown.empty());
+    say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {0});          // the last one hidden
+    CHECK(shown == std::vector<int>{0});
+    ws.disconnect(a);
+    ws.disconnect(b);
+    CHECK(leaves == 1 && t.browserCount() == 0 && !t.canSend());
 }
 
 int main()
@@ -83,16 +201,9 @@ int main()
     t.flush();
     CHECK(b.got == frame(5, 7));
 
-    b.got.clear();                                      // newer browser replaces the older one
-    send(t, frame(100, 1));
+    ws.disconnect(b);
     AsyncWebSocketClient c(3);
     ws.connect(c);
-    CHECK(!b.open && b.closeCode == 4001);
-    ws.disconnect(b);                                   // its late disconnect changes nothing
-    CHECK(t.canSend());
-    send(t, frame(5, 80));
-    t.flush();
-    CHECK(c.got == frame(5, 80) && b.got.empty());
 
     c.got.clear();
     send(t, frame(100, 1));
@@ -136,6 +247,7 @@ int main()
     t.flush();
     CHECK(e.got.empty());
 
+    several();
     printf("%s web transport\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }

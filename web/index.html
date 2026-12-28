@@ -975,6 +975,7 @@ function connect() {
     retryMs = 500; parser.reset(); renderer.resetFonts(); touch.on = false; cancelTouch();
     setStatus('open', 'Connected');
     if (!renderer.hasSnap) { $('msg').textContent = 'Connected - waiting for the sketch to draw...'; $('msg').hidden = false; }
+    else $('msg').hidden = true;                                // e.g. after "display full"
     setTimeout(() => announce(!document.hidden), 100);          // protocol: ~100 ms after connect
   };
   ws.onmessage = (ev) => {
@@ -991,6 +992,7 @@ function connect() {
   ws.onclose = (ev) => {
     cancelTouch(); touch.on = false;
     if (ev && ev.code === CLOSE_REPLACED) { showReplaced(); return; }   // do not fight for the display
+    if (ev && ev.code === CLOSE_FULL) { showFull(); return; }
     setStatus('closed', 'Disconnected - retrying...'); scheduleRetry();
   };
   ws.onerror = () => {};
@@ -999,6 +1001,19 @@ function connect() {
 // Reconnecting automatically would just take the display back and the two tabs would trade it forever,
 // so the page stays put until the user refreshes it.
 const CLOSE_REPLACED = 4001;
+// The ESP32 shows the display in several browsers; one more than it has room for is closed with this
+// code. Trying again is harmless (it takes nobody's place), so the page does, at an easy pace.
+const CLOSE_FULL = 4002;
+function showFull() {
+  setStatus('closed', 'Display full - retrying...');
+  const m = $('msg');
+  m.hidden = false; m.textContent = '';
+  const t = document.createElement('div');
+  t.textContent = 'Too many browsers are showing this display - waiting for a free place';
+  m.append(t);
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, 5000);
+}
 function showReplaced() {
   clearTimeout(retryTimer);
   setStatus('closed', 'Another viewer took over');

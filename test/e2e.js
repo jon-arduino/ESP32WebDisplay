@@ -232,6 +232,16 @@ async function test(name, fn) {
   });
 
 
+  console.log('Display full');
+  await test('close code 4002 says so and keeps trying', async () => {
+    const before = sessions.length;
+    S().close(4002);
+    await until(() => /full/.test(document.getElementById('conn').textContent), 1500, 'full status');
+    assert.ok(/Too many browsers/.test(document.getElementById('msg').textContent), 'full message shown');
+    await until(() => sessions.length > before, 7000, 'tries again');
+    await new Promise((r) => setTimeout(r, 300));                        // let it open
+  });
+
   console.log('Replaced by another viewer');
   await test('close code 4001 stops auto-reconnect and says to refresh', async () => {
     const before = sessions.length;
