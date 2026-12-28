@@ -26,6 +26,7 @@
 #include <GraphicsTransport.h>
 #include <BackChannelParser.h>
 #include <GraphicsProtocol.h>   // GFX_MAX_FRAME_BYTES (newer core only)
+#include <GfxSharedBuffer.h>    // core with several-browser support
 
 class WebTransport : public GraphicsTransport
 {
@@ -73,8 +74,8 @@ public:
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _parser.onTouch(cb); }
 
     // These match the optional virtuals on newer GraphicsTransport (ESP32PhoneDisplay 1.2+), so
-    // MultiTransport can drive this transport. No `override` keyword on purpose: the library
-    // still compiles against ESP32PhoneDisplay 1.1.x, where they are ordinary members.
+    // MultiTransport can drive this transport. No `override` keyword: kept from when the
+    // library also built against ESP32PhoneDisplay 1.1.x (it now needs GfxSharedBuffer).
     void onConnected(std::function<void()> cb)             { _onConnected = cb; }
     void onDisconnected(std::function<void()> cb)          { _onDisconnected = cb; }
     void onKey(std::function<void(uint8_t)> cb)            { _parser.onKey(cb); }
@@ -146,9 +147,11 @@ private:
     AsyncWebServer _server;
     AsyncWebSocket _ws;
     BackChannelParser _parser;
-    SemaphoreHandle_t _mutex = nullptr;       // protects _txBuf
-    SemaphoreHandle_t _sendMutex = nullptr;   // serialises drain(): swap + send must be atomic or chunks reorder
-    std::vector<uint8_t> _txBuf;
+    SemaphoreHandle_t _mutex = nullptr;       // protects _tx and _reader
+    SemaphoreHandle_t _sendMutex = nullptr;   // serialises drain(): read + send must be atomic or chunks reorder
+    GfxSharedBuffer _tx;                      // outgoing frames; one reader per browser
+    int         _reader = -1;                 // the connected browser's place in _tx
+    void clearTx();
     // diagnostics (printed to Serial every 5 s while a browser is connected)
     volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0, _sendFails = 0;
     volatile bool     _connected = false;
