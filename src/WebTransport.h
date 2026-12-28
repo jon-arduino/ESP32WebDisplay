@@ -27,6 +27,7 @@
 #include <BackChannelParser.h>
 #include <GraphicsProtocol.h>   // GFX_MAX_FRAME_BYTES (newer core only)
 #include <GfxSharedBuffer.h>    // core with several-browser support
+#include <GfxHistory.h>
 
 class WebTransport : public GraphicsTransport
 {
@@ -68,6 +69,10 @@ public:
 
     // GraphicsTransport
     bool canSend() const override { return _connected; }
+    // send() records even with no browser, so a browser that (re)connects is painted with all
+    // that was drawn since the last fillScreen() or begin() -- while that fits the buffer.  Not
+    // `override`: see below.
+    bool keepsHistory() const { return true; }
     void send(const uint8_t *data, uint16_t len) override;
     void flush() override;
     void reset() override;
@@ -133,6 +138,7 @@ private:
     void startServer();
     void onWsEvent(AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void *arg, uint8_t *data, size_t len);
     void drain();
+    void ping();
     static void taskThunk(void *p);
 
     const char *_ssid, *_password;
@@ -147,11 +153,16 @@ private:
     AsyncWebServer _server;
     AsyncWebSocket _ws;
     BackChannelParser _parser;
-    SemaphoreHandle_t _mutex = nullptr;       // protects _tx and _reader
+    SemaphoreHandle_t _mutex = nullptr;       // protects _tx, _reader, _history and _join
     SemaphoreHandle_t _sendMutex = nullptr;   // serialises drain(): read + send must be atomic or chunks reorder
     GfxSharedBuffer _tx;                      // outgoing frames; one reader per browser
     int         _reader = -1;                 // the connected browser's place in _tx
     void clearTx();
+    void record(const uint8_t *data, uint16_t len);
+    void addBrowser();                        // caller holds _mutex
+    void removeBrowser();                     // caller holds _mutex
+    GfxHistory  _history;                     // settings that go with the start of the history
+    std::vector<uint8_t> _join;               // what a new browser gets before anything else
     // diagnostics (printed to Serial every 5 s while a browser is connected)
     volatile uint32_t _bytesIn = 0, _bytesOut = 0, _dropFrames = 0, _stalls = 0, _maxFill = 0, _skipDrains = 0, _sendFails = 0;
     volatile bool     _connected = false;

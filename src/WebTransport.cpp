@@ -155,9 +155,9 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         }
         _clientId = c->id();
         _parser.reset();
-        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {      // start at the newest end of the buffer
-            _tx.removeReader(_reader);
-            _reader = _tx.addReader();
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            removeBrowser();
+            addBrowser();                                  // paints it from the history
             xSemaphoreGive(_mutex);
         }
         _lastInMs = millis();
@@ -171,7 +171,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
         if (c->id() == _clientId) {
             _connected = false;
             applyPowerSave();                              // no browser: back to modem sleep
-            if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _tx.removeReader(_reader); _reader = -1; xSemaphoreGive(_mutex); }
+            if (xSemaphoreTake(_mutex, portMAX_DELAY)) { removeBrowser(); xSemaphoreGive(_mutex); }
             Serial.println("[Web] browser disconnected");
             if (_onDisconnected) _onDisconnected();
         }
@@ -183,8 +183,43 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
     }
 }
 
+// A new browser: first the settings and everything since the last clear screen (when that is
+// still in the buffer), then the frames sent from now on.
+void WebTransport::addBrowser() {
+    _join.clear();
+    if (_tx.hasHistory()) {
+        std::vector<uint8_t> past(_tx.historySize());
+        _tx.copyHistory(past.data());
+        _history.prelude(_join);
+        for (size_t at = 0; at + 4 <= past.size();) {          // the history is whole frames
+            size_t n = 3 + (past[at + 1] | (past[at + 2] << 8));
+            if (at + n > past.size()) break;
+            if (GfxHistory::replayable(GfxHistory::command(&past[at], n)))
+                _join.insert(_join.end(), past.begin() + at, past.begin() + at + n);
+            at += n;
+        }
+    }
+    _reader = _tx.addReader();
+}
+
+void WebTransport::removeBrowser() {
+    _tx.removeReader(_reader);
+    _reader = -1;
+    std::vector<uint8_t>().swap(_join);
+}
+
+// A frame that has just gone into the buffer: note where the picture starts and what the
+// settings were there.
+void WebTransport::record(const uint8_t *data, uint16_t len) {
+    const uint8_t cmd = GfxHistory::command(data, len);
+    if (GfxHistory::startsPicture(cmd)) { _history.save(); _tx.mark(len); }
+    _history.observe(data, len);
+    if (cmd == GFX_CMD_CLOSE_DISPLAY) { _history.save(); _tx.mark(); }   // the screen is black again
+    if (!_history.intact()) _tx.dropMark();
+}
+
 void WebTransport::send(const uint8_t *data, uint16_t len) {
-    if (!_connected || !_mutex) return;
+    if (!_mutex) return;
     if (len > MAX_TX) {                                  // could never fit: refuse instead of stalling 10 s and dropping the link
         Serial.printf("[Web] send(): %u byte frame exceeds the %u byte buffer -- dropped\n", (unsigned)len, (unsigned)MAX_TX);
         _dropFrames++;
@@ -194,18 +229,24 @@ void WebTransport::send(const uint8_t *data, uint16_t len) {
     for (;;) {
         xSemaphoreTake(_mutex, portMAX_DELAY);
         if (_tx.append(data, len)) {
-            _bytesIn += len;
-            if (_tx.pending(_reader) > _maxFill) _maxFill = _tx.pending(_reader);
+            record(data, len);
+            if (_reader >= 0) {
+                _bytesIn += len;
+                if (_tx.pending(_reader) > _maxFill) _maxFill = _tx.pending(_reader);
+            }
             xSemaphoreGive(_mutex);
             return;
         }
+        const bool waiting = _reader >= 0;               // no browser: only a missing buffer gets here
         xSemaphoreGive(_mutex);
+        if (!waiting) return;
         _stalls++;
-        if (!_connected) return;
-        if (millis() - t0 > WAIT_MS) {                   // client stalled for 10 s. Dropping just this frame would corrupt
-            _dropFrames++;                               // the picture, so drop the connection: the page reconnects and
-            dropClient("tx stalled");                    // the sketch repaints from its own model.
-            return;
+        if (millis() - t0 > WAIT_MS) {                   // client stalled for 10 s. Dropping just this frame would
+            xSemaphoreTake(_mutex, portMAX_DELAY);       // corrupt the picture, so drop the connection: the page
+            removeBrowser();                             // reconnects and is painted from the history.
+            xSemaphoreGive(_mutex);
+            dropClient("tx stalled");
+            continue;
         }
         vTaskDelay(pdMS_TO_TICKS(2));
     }
@@ -218,15 +259,17 @@ void WebTransport::drain() {
     if (c && c->canSend()) {                                     // else keep buffering
         std::vector<uint8_t> out;
         if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) {
-            out.resize(_tx.pending(_reader));
-            if (!out.empty()) _tx.read(_reader, out.data(), out.size());
+            out.swap(_join);
+            const size_t had = out.size(), more = _tx.pending(_reader);
+            out.resize(had + more);
+            if (more) _tx.read(_reader, out.data() + had, more);
             xSemaphoreGive(_mutex);
         }
         if (!out.empty()) {
             _bytesOut += out.size();
             if (!wsEnqueued(c, out.data(), out.size())) {      // batch lost: the picture is now inconsistent,
-                _sendFails++;                                  // so drop the connection; the page reconnects and
-                dropClient("ws enqueue failed");               // the sketch repaints from its own model.
+                _sendFails++;                                  // so drop the connection; the page reconnects
+                dropClient("ws enqueue failed");               // and is painted again.
             }
         }
     }
@@ -260,7 +303,16 @@ void WebTransport::dropLink(uint32_t holdOffMs) {
 void WebTransport::reset() { clearTx(); }
 
 void WebTransport::clearTx() {
-    if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _tx.clear(); xSemaphoreGive(_mutex); }
+    if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _tx.clear(); _join.clear(); xSemaphoreGive(_mutex); }
+}
+
+// Sent past the buffer, so that pings do not fill up the history.
+void WebTransport::ping() {
+    static const uint8_t frame[] = {0xA5, 0x01, 0x00, GFX_CMD_PING};
+    if (!xSemaphoreTake(_sendMutex, pdMS_TO_TICKS(20))) return;
+    AsyncWebSocketClient *c = _ws.client(_clientId);
+    if (c && c->canSend()) wsEnqueued(c, frame, sizeof(frame));
+    xSemaphoreGive(_sendMutex);
 }
 
 void WebTransport::taskThunk(void *p) {
@@ -283,8 +335,7 @@ void WebTransport::taskThunk(void *p) {
             self->dropClient("no data from browser");
         }
         if (self->_connected && millis() - lastPing >= 3000) {
-            static const uint8_t ping[] = {0xA5, 0x01, 0x00, 0xF0};
-            self->send(ping, sizeof(ping));
+            self->ping();
             lastPing = millis();
         }
         vTaskDelay(pdMS_TO_TICKS(DRAIN_MS));
