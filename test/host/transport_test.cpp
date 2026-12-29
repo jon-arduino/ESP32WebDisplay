@@ -1,6 +1,7 @@
 // WebTransport on a PC with a fake browser: order, backpressure, connect, replace, drop.
 #include <WebTransport.h>
 #include <vector>
+#include <algorithm>
 
 uint32_t fakeMs = 1;
 std::function<void()> onDelay;
@@ -103,6 +104,37 @@ int main()
     send(t, frame(5, 1));
     t.flush();
     CHECK(!c.open);
+
+    // A browser that joins late gets the settings and everything since the last clear screen.
+    ws.disconnect(c);
+    auto cmd = [](uint8_t op, std::vector<uint8_t> p) {
+        std::vector<uint8_t> f = {0xA5, (uint8_t)(p.size() + 1), 0, op};
+        f.insert(f.end(), p.begin(), p.end());
+        return f;
+    };
+    auto has = [](const std::vector<uint8_t> &in, const std::vector<uint8_t> &f) {
+        return std::search(in.begin(), in.end(), f.begin(), f.end()) != in.end();
+    };
+    const auto clear = cmd(GFX_CMD_FILL_SCREEN, {0, 0}), before_ = cmd(GFX_CMD_DRAW_PIXEL, {1, 0, 1, 0, 9, 9}),
+               after = cmd(GFX_CMD_DRAW_PIXEL, {2, 0, 2, 0, 9, 9}), ask = cmd(GFX_CMD_VERSION_QUERY, {});
+    send(t, cmd(GFX_CMD_BEGIN, {64, 0, 32, 0}));       // no browser: recorded
+    send(t, before_);
+    send(t, clear);
+    send(t, ask);
+    send(t, after);
+    AsyncWebSocketClient d(4);
+    ws.connect(d);
+    t.flush();
+    CHECK(has(d.got, cmd(GFX_CMD_BEGIN, {64, 0, 32, 0})) && has(d.got, join(clear, after)));
+    CHECK(!has(d.got, before_) && !has(d.got, ask));
+
+    d.got.clear();                                      // more than the buffer holds: no history
+    for (int i = 0; i < 3000; i++) { send(t, after); if (i % 100 == 0) t.flush(); }
+    ws.disconnect(d);
+    AsyncWebSocketClient e(5);
+    ws.connect(e);
+    t.flush();
+    CHECK(e.got.empty());
 
     printf("%s web transport\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
