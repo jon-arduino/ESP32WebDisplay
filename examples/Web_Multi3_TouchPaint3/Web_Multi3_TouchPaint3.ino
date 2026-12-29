@@ -20,7 +20,7 @@
 //   the others carry on.  One display per transport: a second WiFi phone, or a second browser,
 //   replaces the first.
 //   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
-//   owner has been silent for 5 s, then the next display to touch takes over.  Serial: i = who owns it.
+//   owner has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns it.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
 #include <transport/BleTransport.h>

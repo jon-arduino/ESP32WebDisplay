@@ -24,5 +24,7 @@ To run an example on a board, use `../ESP32PhoneDisplay/extras/tools/esp.py run 
 
 ## Traps
 
-- One browser at a time: a newer one replaces the old (close code 4001).
+- Up to four browsers share one buffer; a fifth is closed with code 4002. A joiner is painted from
+  the history, so anything that changes drawing state on the wire must be tracked in the core's
+  `GfxHistory.h`.
 - Character 255 of the built-in font draws a blank cell here and nothing in Adafruit_GFX 2.x.

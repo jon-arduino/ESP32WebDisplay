@@ -43,7 +43,7 @@ void loop() {
 Open the URL printed on Serial (or `http://esp32-display.local/`). Examples: `Web_HelloWorld`, `Web_TouchPaint3` (survives a lost connection), `Web_Bitmaps`, `Web_Breakout`. With ESP32PhoneDisplay 1.2 or newer, `Web_Multi_TouchPaint3` shows a BLE iPhone and a browser at the same time (`MultiTransport`). `Web_Multi3_TouchPaint3` adds the WiFi iPhone app as a third display. `Web_Multi4_TftTouchPaint3` adds a real 320x480 TFT with touch (the ESP32RemoteTFT hardware: ST7796S + FT6336U) as a fourth, with one call, `transport.add(tft)`; it needs ESP32PhoneDisplay 1.2 or newer. `remote_GFX_Demo` is a stand-alone demo that needs no WiFi network: the ESP32 opens its own access point "Remote_GFX", shows a start screen with the address and the state of every connection (BLE phone, WiFi phone, browser, TFT), and runs Touch Paint or Breakout on all displays at once.
 
 ## Behaviour
-- One browser tab is active at a time (the newest wins). A hidden tab reports "display unavailable".
+- Up to four browsers show the same display. One that joins or reloads is painted from what was drawn since the last `fillScreen()`, without bothering the others. One browser at a time has touch and keys (until idle for 2 s). A fifth is refused until there is room.
 - Link loss behaves like the BLE and WiFi transports (see "Connection loss and reconnect" in the ESP32PhoneDisplay README): the page reconnects by itself and the sketch repaints from its own model in `onDisplayAvailable(true)`. The ESP drops a browser that sends nothing for 9 s.
 - Two optional buttons: `display.setButton1("label")` / `setButton2`; presses arrive in `transport.onKey`.
 - WiFi modem sleep is used only while no browser is connected (`setPowerSave`, `setPowerSaveWhileConnected`).

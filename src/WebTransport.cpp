@@ -1,6 +1,7 @@
 #include "WebTransport.h"
 #include "web/WebDisplayPage.h"
 #include <ESPmDNS.h>
+#include <algorithm>
 #include <esp_wifi.h>
 #if defined(__has_include)
 #  if __has_include("esp_netif.h")
@@ -15,7 +16,32 @@ template <class C> static bool wsEnqueued(C *c, const uint8_t *d, size_t n, long
 template <class C> static bool wsEnqueued(C *c, const uint8_t *d, size_t n) { return wsEnqueued(c, d, n, 0); }
 
 WebTransport::WebTransport(const char *ssid, const char *password, const char *hostname, uint16_t port)
-    : _ssid(ssid), _password(password), _hostname(hostname), _port(port), _server(port), _ws("/ws") {}
+    : _ssid(ssid), _password(password), _hostname(hostname), _port(port), _server(port), _ws("/ws")
+{
+    for (int i = 0; i < MAX_BROWSERS; i++) {
+        BackChannelParser &p = _b[i].parser;
+        p.onTouch([this, i](uint8_t cmd, int16_t x, int16_t y, uint8_t z) {
+            if (!acceptInput(i, cmd == BC_CMD_TOUCH_DOWN, cmd == BC_CMD_TOUCH_UP)) return;
+            if (cmd != BC_CMD_TOUCH_UP) { _lastX = x; _lastY = y; }
+            if (_onTouch) _onTouch(cmd, x, y, z);
+        });
+        p.onKey([this, i](uint8_t k) { if (acceptInput(i, false, false) && _onKey) _onKey(k); });
+        p.onDisplayAvailable([this, i](bool on) { onAvailability(i, on); });
+        p.onRedrawRequest([this, i]() {                 // a page back in front; the others never lost it
+            for (int k = 0; k < MAX_BROWSERS; k++) if (k != i && _b[k].used && _b[k].visible) return;
+            if (_onRedraw) _onRedraw();
+        });
+        p.onVersion([this](uint8_t major, uint8_t minor, uint32_t caps) { if (_onVersion) _onVersion(major, minor, caps); });
+#ifdef GFX_FONT_SLOTS
+        p.onFontReply([this](const uint8_t *d, size_t n) {
+            if (!_onFont) return;
+            // With several browsers, one keeping a font says nothing about the others: say no.
+            if (_count > 1 && n == 2) { const uint8_t none[2] = {d[0], 0}; _onFont(0, none, 2); }
+            else _onFont(0, d, n);
+        });
+#endif
+    }
+}
 
 void WebTransport::setSoftAP(const char *s, const char *p, uint32_t t) { _apSsid = s; _apPassword = p; _staTimeoutMs = t; }
 
@@ -139,9 +165,14 @@ void WebTransport::startServer() {
     _server.begin();
 }
 
+int WebTransport::findBrowser(uint32_t id) const {
+    for (int i = 0; i < MAX_BROWSERS; i++) if (_b[i].used && _b[i].id == id) return i;
+    return -1;
+}
+
 void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType t, void *, uint8_t *data, size_t len) {
     switch (t) {
-    case WS_EVT_CONNECT:
+    case WS_EVT_CONNECT: {
         if (_holdOff) {                                    // dropLink() test: pretend to be out of range
             if ((int32_t)(millis() - _holdOffUntilMs) < 0) {
                 Serial.printf("[Web] hold-off: refusing connection (%d ms left)\n", (int)(_holdOffUntilMs - millis()));
@@ -149,63 +180,132 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
             }
             _holdOff = false;
         }
-        if (_connected && _clientId != c->id()) {          // newest tab wins
-            AsyncWebSocketClient *old = _ws.client(_clientId);
-            if (old) old->close(WS_CLOSE_REPLACED, "replaced");   // the page stops reconnecting and offers to take it back
+        int i = 0;
+        while (i < MAX_BROWSERS && _b[i].used) i++;
+        if (i == MAX_BROWSERS) {
+            Serial.printf("[Web] %d browsers already: refusing %s\n", MAX_BROWSERS, c->remoteIP().toString().c_str());
+            c->close(WS_CLOSE_FULL, "full");
+            break;
         }
-        _clientId = c->id();
-        _parser.reset();
-        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            removeBrowser();
-            addBrowser();                                  // paints it from the history
-            xSemaphoreGive(_mutex);
-        }
-        _lastInMs = millis();
-        _linkEpoch = _linkEpoch + 1;
+        const bool first = _count == 0;
+        Browser &b = _b[i];
+        b.parser.reset();
+        xSemaphoreTake(_mutex, portMAX_DELAY);
+        b.used = true;
+        b.id = c->id();
+        b.joining = true;
+        b.visible = false;
+        b.lastInMs = millis();
+        addBrowser(i);                                     // paints it from the history
+        _count = _count + 1;
+        xSemaphoreGive(_mutex);
+        if (first) _linkEpoch = _linkEpoch + 1;
         _connected = true;
         applyPowerSave();                                  // browser connected: radio awake
-        Serial.printf("[Web] browser connected from %s\n", c->remoteIP().toString().c_str());
-        if (_onConnected) _onConnected();
+        Serial.printf("[Web] browser %d of %d connected from %s\n", (int)_count, MAX_BROWSERS, c->remoteIP().toString().c_str());
+        if (first && _onConnected) _onConnected();
         break;
-    case WS_EVT_DISCONNECT:
-        if (c->id() == _clientId) {
-            _connected = false;
+    }
+    case WS_EVT_DISCONNECT: {
+        const int i = findBrowser(c->id());
+        if (i < 0) break;                                  // a refused one
+        const bool wasVisible = _b[i].visible;
+        const bool fingerWasDown = _owner == i && _fingerDown;
+        if (_owner == i) { _owner = -1; _fingerDown = false; }
+        xSemaphoreTake(_mutex, portMAX_DELAY);
+        removeBrowser(i);
+        _b[i].used = false;
+        _b[i].visible = false;
+        _count = _count - 1;
+        _connected = _count > 0;
+        xSemaphoreGive(_mutex);
+        Serial.printf("[Web] browser disconnected, %d left\n", (int)_count);
+        if (fingerWasDown && _onTouch) _onTouch(BC_CMD_TOUCH_UP, _lastX, _lastY, 0);   // lift its finger
+        bool seen = false;
+        for (int k = 0; k < MAX_BROWSERS; k++) if (_b[k].used && _b[k].visible) seen = true;
+        if (wasVisible && !seen && _count && _onAvailable) _onAvailable(false);       // the rest are hidden
+        if (!_count) {
             applyPowerSave();                              // no browser: back to modem sleep
-            if (xSemaphoreTake(_mutex, portMAX_DELAY)) { removeBrowser(); xSemaphoreGive(_mutex); }
-            Serial.println("[Web] browser disconnected");
             if (_onDisconnected) _onDisconnected();
         }
         break;
-    case WS_EVT_DATA:                                       // byte stream: fragments/messages are irrelevant
-        if (c->id() == _clientId) { _lastInMs = millis(); _parser.feed(data, len); }
+    }
+    case WS_EVT_DATA: {                                     // byte stream: fragments/messages are irrelevant
+        const int i = findBrowser(c->id());
+        if (i >= 0) { _b[i].lastInMs = millis(); _b[i].parser.feed(data, len); }
         break;
+    }
     default: break;
     }
 }
 
+// The sketch hears that the display is available when the first browser shows it, not for each
+// one that joins: those are painted from the history, unless it could not paint them.
+void WebTransport::onAvailability(int i, bool on) {
+    Browser &b = _b[i];
+    bool others = false;
+    for (int k = 0; k < MAX_BROWSERS; k++) if (k != i && _b[k].used && _b[k].visible) others = true;
+    const bool unpainted = on && b.joining && !b.painted;
+    b.visible = on;
+    if (on) b.joining = false;
+    if (!others) { if (_onAvailable) _onAvailable(on); }
+    if (unpainted && (others || (_count > 1 && !_onAvailable))) repaintAll();
+}
+
+// The history could not paint a newcomer: ask the sketch to draw again, for everyone.
+void WebTransport::repaintAll() {
+    Serial.println("[Web] no history for the new browser: asking the sketch to repaint");
+    _linkEpoch = _linkEpoch + 1;                          // fonts too
+    if (_onAvailable)    _onAvailable(true);
+    else if (_onRedraw)  _onRedraw();
+    else if (_onConnected) _onConnected();
+}
+
+bool WebTransport::acceptInput(int i, bool down, bool up) {
+    const uint32_t now = millis();
+    if (_inputIdleMs && _owner != i) {
+        // Free: nobody, or idle long enough.  A finger held still sends nothing, so one that is down
+        // counts as lost only after 10 s (or twice the idle time, if that is longer).
+        const uint32_t idle = now - _lastInputMs;
+        const bool isFree = _owner < 0 || !_b[_owner].used || idle >= (_fingerDown ? std::max<uint32_t>(10000, 2 * _inputIdleMs) : _inputIdleMs);
+        if (!isFree) return false;
+        if (_fingerDown && _onTouch) _onTouch(BC_CMD_TOUCH_UP, _lastX, _lastY, 0);
+        _fingerDown = false;
+    }
+    _owner = i;
+    _lastInputMs = now;
+    if (down) _fingerDown = true;
+    if (up) _fingerDown = false;
+    return true;
+}
+
 // A new browser: first the settings and everything since the last clear screen (when that is
 // still in the buffer), then the frames sent from now on.
-void WebTransport::addBrowser() {
-    _join.clear();
+void WebTransport::addBrowser(int i) {
+    Browser &b = _b[i];
+    b.join.clear();
+    b.painted = false;
     if (_tx.hasHistory()) {
         std::vector<uint8_t> past(_tx.historySize());
         _tx.copyHistory(past.data());
-        _history.prelude(_join);
+        _history.prelude(b.join);
         for (size_t at = 0; at + 4 <= past.size();) {          // the history is whole frames
             size_t n = 3 + (past[at + 1] | (past[at + 2] << 8));
             if (at + n > past.size()) break;
             if (GfxHistory::replayable(GfxHistory::command(&past[at], n)))
-                _join.insert(_join.end(), past.begin() + at, past.begin() + at + n);
+                b.join.insert(b.join.end(), past.begin() + at, past.begin() + at + n);
             at += n;
         }
+        // A font the history only asked about is in the first browser's cache, maybe not in others'.
+        b.painted = _count == 0 || _history.fontsComplete();
     }
-    _reader = _tx.addReader();
+    b.reader = _tx.addReader();
 }
 
-void WebTransport::removeBrowser() {
-    _tx.removeReader(_reader);
-    _reader = -1;
-    std::vector<uint8_t>().swap(_join);
+void WebTransport::removeBrowser(int i) {
+    _tx.removeReader(_b[i].reader);
+    _b[i].reader = -1;
+    std::vector<uint8_t>().swap(_b[i].join);
 }
 
 // A frame that has just gone into the buffer: note where the picture starts and what the
@@ -230,22 +330,34 @@ void WebTransport::send(const uint8_t *data, uint16_t len) {
         xSemaphoreTake(_mutex, portMAX_DELAY);
         if (_tx.append(data, len)) {
             record(data, len);
-            if (_reader >= 0) {
+            if (_count) {
                 _bytesIn += len;
-                if (_tx.pending(_reader) > _maxFill) _maxFill = _tx.pending(_reader);
+                const size_t fill = _tx.capacity() - _tx.freeSpace();
+                if (fill > _maxFill) _maxFill = fill;
             }
             xSemaphoreGive(_mutex);
             return;
         }
-        const bool waiting = _reader >= 0;               // no browser: only a missing buffer gets here
+        if (!_tx.capacity()) { xSemaphoreGive(_mutex); return; }     // no memory for the buffer
+        // Full: wait for the slowest browser.  After 10 s drop whoever leaves no room.  Dropping just
+        // this frame would corrupt the picture; the page reconnects and is painted from the history.
+        const bool give_up = millis() - t0 > WAIT_MS;
+        uint32_t slow[MAX_BROWSERS];
+        int nSlow = 0;
+        if (give_up) {
+            for (int i = 0; i < MAX_BROWSERS; i++)
+                if (_b[i].used && _b[i].reader >= 0 && _tx.pending(_b[i].reader) + len > _tx.capacity()) {
+                    slow[nSlow++] = _b[i].id;
+                    removeBrowser(i);
+                }
+        }
         xSemaphoreGive(_mutex);
-        if (!waiting) return;
         _stalls++;
-        if (millis() - t0 > WAIT_MS) {                   // client stalled for 10 s. Dropping just this frame would
-            xSemaphoreTake(_mutex, portMAX_DELAY);       // corrupt the picture, so drop the connection: the page
-            removeBrowser();                             // reconnects and is painted from the history.
-            xSemaphoreGive(_mutex);
-            dropClient("tx stalled");
+        if (give_up) {
+            for (int k = 0; k < nSlow; k++) {
+                Serial.println("[Web] Dropping a browser: tx stalled");
+                if (AsyncWebSocketClient *c = _ws.client(slow[k])) c->close();
+            }
             continue;
         }
         vTaskDelay(pdMS_TO_TICKS(2));
@@ -255,22 +367,24 @@ void WebTransport::send(const uint8_t *data, uint16_t len) {
 void WebTransport::drain() {
     if (!_connected || !_sendMutex) return;
     if (!xSemaphoreTake(_sendMutex, pdMS_TO_TICKS(20))) { _skipDrains++; return; }   // another thread is draining
-    AsyncWebSocketClient *c = _ws.client(_clientId);
-    if (c && c->canSend()) {                                     // else keep buffering
+    for (int i = 0; i < MAX_BROWSERS; i++) {
+        Browser &b = _b[i];
+        if (!b.used) continue;
+        AsyncWebSocketClient *c = _ws.client(b.id);
+        if (!c || !c->canSend()) continue;                       // else keep buffering
         std::vector<uint8_t> out;
         if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(5))) {
-            out.swap(_join);
-            const size_t had = out.size(), more = _tx.pending(_reader);
+            out.swap(b.join);
+            const size_t had = out.size(), more = _tx.pending(b.reader);
             out.resize(had + more);
-            if (more) _tx.read(_reader, out.data() + had, more);
+            if (more) _tx.read(b.reader, out.data() + had, more);
             xSemaphoreGive(_mutex);
         }
-        if (!out.empty()) {
-            _bytesOut += out.size();
-            if (!wsEnqueued(c, out.data(), out.size())) {      // batch lost: the picture is now inconsistent,
-                _sendFails++;                                  // so drop the connection; the page reconnects
-                dropClient("ws enqueue failed");               // and is painted again.
-            }
+        if (out.empty()) continue;
+        _bytesOut += out.size();
+        if (!wsEnqueued(c, out.data(), out.size())) {      // batch lost: the picture is now inconsistent,
+            _sendFails++;                                  // so drop the connection; the page reconnects
+            dropBrowser(i, "ws enqueue failed");           // and is painted again.
         }
     }
     xSemaphoreGive(_sendMutex);
@@ -286,10 +400,26 @@ size_t WebTransport::txSpace() const {
 
 void WebTransport::flush() { drain(); }
 
+void WebTransport::dropBrowser(int i, const char *why) {
+    if (!_b[i].used) return;
+    Serial.printf("[Web] Dropping a browser: %s\n", why);
+    if (AsyncWebSocketClient *c = _ws.client(_b[i].id)) c->close();
+}
+
+void WebTransport::disconnectClient() {
+    size_t behind[MAX_BROWSERS] = {}, most = 0;
+    if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+        for (int i = 0; i < MAX_BROWSERS; i++) {
+            if (_b[i].used) behind[i] = _tx.pending(_b[i].reader);
+            if (behind[i] > most) most = behind[i];
+        }
+        xSemaphoreGive(_mutex);
+    }
+    for (int i = 0; i < MAX_BROWSERS; i++) if (behind[i] == most) dropBrowser(i, "disconnectClient");
+}
+
 void WebTransport::dropClient(const char *why) {
-    Serial.printf("[Web] Dropping client: %s\n", why);
-    AsyncWebSocketClient *c = _ws.client(_clientId);
-    if (c) c->close();
+    for (int i = 0; i < MAX_BROWSERS; i++) dropBrowser(i, why);
 }
 
 void WebTransport::dropLink(uint32_t holdOffMs) {
@@ -303,15 +433,21 @@ void WebTransport::dropLink(uint32_t holdOffMs) {
 void WebTransport::reset() { clearTx(); }
 
 void WebTransport::clearTx() {
-    if (xSemaphoreTake(_mutex, portMAX_DELAY)) { _tx.clear(); _join.clear(); xSemaphoreGive(_mutex); }
+    if (!xSemaphoreTake(_mutex, portMAX_DELAY)) return;
+    _tx.clear();
+    for (int i = 0; i < MAX_BROWSERS; i++) _b[i].join.clear();
+    xSemaphoreGive(_mutex);
 }
 
 // Sent past the buffer, so that pings do not fill up the history.
 void WebTransport::ping() {
     static const uint8_t frame[] = {0xA5, 0x01, 0x00, GFX_CMD_PING};
     if (!xSemaphoreTake(_sendMutex, pdMS_TO_TICKS(20))) return;
-    AsyncWebSocketClient *c = _ws.client(_clientId);
-    if (c && c->canSend()) wsEnqueued(c, frame, sizeof(frame));
+    for (int i = 0; i < MAX_BROWSERS; i++) {
+        if (!_b[i].used) continue;
+        AsyncWebSocketClient *c = _ws.client(_b[i].id);
+        if (c && c->canSend()) wsEnqueued(c, frame, sizeof(frame));
+    }
     xSemaphoreGive(_sendMutex);
 }
 
@@ -325,14 +461,17 @@ void WebTransport::taskThunk(void *p) {
         static uint32_t lastStat = 0;
         if (self->_statsMs && self->_connected && millis() - lastStat >= self->_statsMs) {
             lastStat = millis();
-            Serial.printf("[Web] in=%u out=%u (buffered %d) maxFill=%u stalls=%u drops=%u skipDrains=%u sendFails=%u heap=%u\n",
-                          (unsigned)self->_bytesIn, (unsigned)self->_bytesOut, (int)((int64_t)self->_bytesIn - self->_bytesOut),
+            Serial.printf("[Web] browsers=%d in=%u out=%u maxFill=%u stalls=%u drops=%u skipDrains=%u sendFails=%u heap=%u\n",
+                          (int)self->_count, (unsigned)self->_bytesIn, (unsigned)self->_bytesOut,
                           (unsigned)self->_maxFill, (unsigned)self->_stalls, (unsigned)self->_dropFrames,
                           (unsigned)self->_skipDrains, (unsigned)self->_sendFails, (unsigned)ESP.getFreeHeap());
         }
-        if (self->_connected && millis() - self->_lastInMs > DEAD_MS) {   // browser/laptop vanished without a close
-            self->_lastInMs = millis();                                   // give the close time to complete
-            self->dropClient("no data from browser");
+        for (int i = 0; i < MAX_BROWSERS; i++) {          // browser/laptop vanished without a close
+            Browser &b = self->_b[i];
+            if (b.used && millis() - b.lastInMs > DEAD_MS) {
+                b.lastInMs = millis();                    // give the close time to complete
+                self->dropBrowser(i, "no data from browser");
+            }
         }
         if (self->_connected && millis() - lastPing >= 3000) {
             self->ping();
