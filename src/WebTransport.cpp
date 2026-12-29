@@ -14,6 +14,10 @@ template <class C> static auto wsEnqueued(C *c, const uint8_t *d, size_t n, int)
 template <class C> static bool wsEnqueued(C *c, const uint8_t *d, size_t n, long) { c->binary(d, n); return true; }
 template <class C> static bool wsEnqueued(C *c, const uint8_t *d, size_t n) { return wsEnqueued(c, d, n, 0); }
 
+// Messages waiting in the server for this client (0 on forks that cannot tell).
+template <class C> static auto wsQueued(C *c, int) -> decltype(static_cast<size_t>(c->queueLen())) { return c->queueLen(); }
+template <class C> static size_t wsQueued(C *, long) { return 0; }
+
 WebTransport::WebTransport(const char *ssid, const char *password, const char *hostname, uint16_t port)
     : _ssid(ssid), _password(password), _hostname(hostname), _port(port), _server(port), _ws("/ws"), _clients(*this, "[Web]")
 {
@@ -151,7 +155,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
             _holdOff = false;
         }
         if (!_clients.add(c->id())) {
-            Serial.printf("[Web] %d browsers already: refusing %s\n", MAX_BROWSERS, c->remoteIP().toString().c_str());
+            Serial.printf("[Web] %d browsers connected: refusing %s\n", _clients.count(), c->remoteIP().toString().c_str());
             c->close(WS_CLOSE_FULL, "full");
             break;
         }
@@ -173,7 +177,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
 
 bool WebTransport::ready(uint32_t id) {
     AsyncWebSocketClient *c = _ws.client(id);
-    return c && c->canSend();
+    return c && c->canSend() && wsQueued(c, 0) < 2;      // each one waiting is a copy in RAM
 }
 
 bool WebTransport::write(uint32_t id, const uint8_t *data, size_t len) {
