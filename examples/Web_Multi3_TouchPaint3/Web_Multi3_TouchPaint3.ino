@@ -17,8 +17,8 @@
 //                  f = drop the WiFi phone, F = same for 6 s
 //                  w = drop the browser,    W = same for 6 s
 //   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
-//   the others carry on.  One display per transport: a second WiFi phone, or a second browser,
-//   replaces the first.
+//   the others carry on.  Up to four browsers can show it (fewer when memory is short); a second
+//   WiFi phone replaces the first.
 //   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
 //   owner has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns it.
 
