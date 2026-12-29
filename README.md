@@ -55,6 +55,15 @@ if (screenNeeded) { screenNeeded = false; drawScreen(); }   // begin(), buttons,
 - [`Web_Meter`](examples/Web_Meter/Web_Meter.ino), the simple one: three variables, `drawScreen()` for all of it, `updateReading()` for what changes.
 - [`Web_Breakout`](examples/Web_Breakout/Web_Breakout.ino), a game: `repaintGame()` rebuilds the screen from the game state, including the bricks already broken, without interrupting play.
 
+**Which examples repaint.** All the web examples can redraw their screen when asked:
+
+| Example | What comes back |
+|---|---|
+| `Web_Meter`, `Web_Breakout` | everything, from the sketch's variables (start with these) |
+| `Web_TouchPaint3`, `Web_Multi_TouchPaint3`, `Web_Multi3_TouchPaint3`, `Web_Multi4_TftTouchPaint3` | the controls and the last 4000 painted dots |
+| `Web_HelloWorld`, `Web_Bitmaps`, `Web_Bitmaps1` | their screen, drawn again from the start |
+| `remote_GFX_Demo` | the screen that is showing |
+
 ## Behaviour
 - Up to four browsers show the same display. One that joins or reloads is painted from what was drawn since the last `fillScreen()`, without bothering the others. One browser at a time has touch and keys (until idle for 2 s). A fifth is refused until there is room.
 - Link loss behaves like the BLE and WiFi transports (see "Connection loss and reconnect" in the ESP32PhoneDisplay README): the page reconnects by itself. If that cannot restore the screen, `onDisplayAvailable(true)` asks the sketch to repaint. The ESP drops a browser that sends nothing for 9 s.
