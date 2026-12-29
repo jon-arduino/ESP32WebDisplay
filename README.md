@@ -64,6 +64,13 @@ if (screenNeeded) { screenNeeded = false; drawScreen(); }   // begin(), buttons,
 | `Web_HelloWorld`, `Web_Bitmaps`, `Web_Bitmaps1` | their screen, drawn again from the start |
 | `remote_GFX_Demo` | the screen that is showing |
 
+## The buffer, and memory
+**What it is for.** Drawing commands pass through a buffer on their way to the browsers. It also remembers what was drawn since the last `fillScreen()`, so a browser that reloads or drops out briefly can be painted again without the sketch doing anything. It is a list of commands, not a copy of the screen. Once more has been drawn than it holds (a game or an animation gets there quickly), the library asks the sketch to repaint instead. An app that needs to come back reliably should be able to repaint itself.
+
+**How big.** 8 KB, or 16 KB on a board with PSRAM, shared by all browsers. Set your own with `transport.setBufferSize(bytes)` before `begin()` (at least 4 KB): larger covers more drawing and longer breaks, smaller saves RAM. One frame must fit in it (the library's frames are at most 4 KB).
+
+No PSRAM is needed. If memory is short when a browser joins, the sketch is asked to repaint, and when it is very short a further browser is refused. With BLE and the WiFi app running as well, a classic ESP32 may only manage one or two browsers.
+
 ## Behaviour
 - Up to four browsers show the same display. One that joins or reloads is painted from what was drawn since the last `fillScreen()`, without bothering the others. One browser at a time has touch and keys (until idle for 2 s). A fifth is refused until there is room.
 - Link loss behaves like the BLE and WiFi transports (see "Connection loss and reconnect" in the ESP32PhoneDisplay README): the page reconnects by itself. If that cannot restore the screen, `onDisplayAvailable(true)` asks the sketch to repaint. The ESP drops a browser that sends nothing for 9 s.

@@ -3,7 +3,7 @@
 - Page served over plain http; up to four tabs show the display. Hidden tab sends DISPLAY_AVAILABLE(0); visible again sends AVAILABLE(1)+REDRAW.
 - Query params: `?flush=ms` (idle present, default 50), `?buttons=1` (placeholder T1/T2 buttons; by default no buttons are shown until the sketch calls `setButton1/2`), `?host=`, `?ws=`, `?port=`, `?path=`, `?debug`.
 - Edit `web/index.html`, then `python3 tools/embed_web.py` (CI: `--check`).
-- Frames: the library never sends more than `GFX_MAX_FRAME_BYTES` (4096) per frame; bitmaps arrive as ~2 KB strips. The page accepts up to 16 KB per frame; `WebTransport::send()` refuses anything over its 24 KB buffer.
+- Frames: the library never sends more than `GFX_MAX_FRAME_BYTES` (4096) per frame; bitmaps arrive as ~2 KB strips. The page accepts up to 16 KB per frame; `WebTransport::send()` refuses anything over its buffer (8 KB, 16 KB with PSRAM; `setBufferSize()`).
 - Diagnostics: `transport.setStatsInterval(5000)` prints a `[Web] in=… out=… heap=…` line every 5 s (off by default).
 - Link loss: the ESP drops the connection after 9 s without any inbound byte (the page answers the 3 s ping) or if a send stalls 10 s; the page reconnects and the sketch repaints. `dropLink(holdOffMs)` forces a drop for testing.
 - Known v1 limits: not simultaneous with iPhone transport. Use `drawBitmap(..., color)` (0x42) for a bitmap in its own colour; the old 0x40 uses the text colour (wire has none).
@@ -18,7 +18,7 @@ When the ESP32 sends `VERSION_QUERY` (0x0B, ESP32PhoneDisplay 1.2 and newer, thr
 
 Up to four browsers (`WebTransport::MAX_BROWSERS`) show the same picture. All read one transmit buffer, each at its own pace.
 
-**Joining.** A browser that connects or reloads first gets the settings (size, rotation, title, buttons, fonts, text settings) and everything drawn since the last `fillScreen()` or `begin()`. The others and the sketch hear nothing. If more has been drawn since then than the 24 KB buffer holds, as with animations that never clear the screen, the sketch is asked to repaint and every browser gets that repaint.
+**Joining.** A browser that connects or reloads first gets the settings (size, rotation, title, buttons, fonts, text settings) and everything drawn since the last `fillScreen()` or `begin()`. The others and the sketch hear nothing. If more has been drawn since then than the buffer holds, as with animations that never clear the screen, the sketch is asked to repaint and every browser gets that repaint.
 
 **Events.** `onConnected` fires for the first browser, `onDisconnected` when the last one leaves. `onDisplayAvailable(false)` fires when no page is in front.
 

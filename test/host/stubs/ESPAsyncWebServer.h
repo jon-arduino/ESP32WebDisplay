@@ -11,6 +11,8 @@ struct AsyncWebSocketClient {
     std::vector<uint8_t> got;
     explicit AsyncWebSocketClient(uint32_t id) : n(id) {}
     uint32_t id() const { return n; }
+    size_t queued = 0;
+    size_t queueLen() const { return queued; }
     bool canSend() const { return ready; }
     bool binary(const uint8_t *d, size_t len) { if (failSend) return false; got.insert(got.end(), d, d + len); return true; }
     void close(int code = 0, const char * = nullptr) { open = false; closeCode = code; }

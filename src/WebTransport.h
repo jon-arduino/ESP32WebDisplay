@@ -58,6 +58,11 @@ public:
     // browser is connected. 0 = off (default).
     void setStatsInterval(uint32_t ms) { _statsMs = ms; }
 
+    // Size of the buffer between the sketch and the browsers, at least 4 KB.  Default: 8 KB, or 16 KB
+    // on a board with PSRAM.  Larger covers longer breaks and more history for a browser that joins;
+    // smaller saves RAM.  Call before begin().
+    void setBufferSize(size_t bytes) { _bufferSize = bytes; }
+
     // Several browsers: up to MAX_BROWSERS show the same picture.  A new one is painted from the
     // history while the others carry on; one more than that is refused.  The sketch hears
     // onConnected for the first browser and onDisconnected when the last one leaves.  A browser
@@ -110,7 +115,8 @@ public:
     String url() const;
 
 private:
-    static constexpr size_t   MAX_TX    = 24576;
+    static constexpr size_t   SMALL_TX  = 8192;    // default buffer size without PSRAM
+    static constexpr size_t   MAX_TX    = 16384;   // ...and with it
 #ifdef GFX_MAX_FRAME_BYTES
     static_assert(MAX_TX >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the web transmit buffer");
 #endif
@@ -158,6 +164,7 @@ private:
 
     AsyncWebServer _server;
     AsyncWebSocket _ws;
+    size_t _bufferSize = 0;                   // 0 = the default for the board
     GfxClients _clients;                      // the browsers: shared buffer, join paint, input
     uint32_t    _statsMs = 0;                         // setStatsInterval(); 0 = no stats line
     volatile bool     _holdOff = false;               // dropLink(): refuse connections until...
