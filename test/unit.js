@@ -10,6 +10,58 @@ function test(name, fn) {
 }
 const collect = () => { const got = []; return { got, parser: new FrameParser((c, p) => got.push([c, Array.from(p)])) }; };
 
+console.log('Readback');
+const { BC, crc32, CAPS } = core;
+const rect = (id, x, y, w, h) => [id, x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255, w & 255, w >> 8, h & 255, h >> 8];
+const ask = (r, cmd, p) => { const got = []; r.hd = { reply: (f) => got.push(f) }; r.exec(cmd, Uint8Array.from(p)); return got; };
+test('the page says it can be read', () => assert.ok(CAPS & 0x100));
+test('pixels follow rotation and inversion, and match what is shown', () => {
+  for (let rot = 0; rot < 4; rot++) for (const inv of [0, 1]) {
+    const r = new Renderer({});
+    r.begin(30, 20);
+    r.exec(OP.SET_ROTATION, Uint8Array.of(rot));
+    r.exec(OP.INVERT, Uint8Array.of(inv));
+    r.exec(OP.PIXEL, f16(OP.PIXEL, 3, 2, 0xF800).subarray(4));
+    const w = r.w, px = r.readRect(0, 0, r.w, r.h);
+    assert.strictEqual(px[2 * w + 3], inv ? 0x07FF : 0xF800);
+    assert.strictEqual(px[0], inv ? 0xFFFF : 0);
+    r.snapshot();
+    const out = new Uint32Array(r.w * r.h), lut = core.makeLut();
+    r.presentSnapshot(out);
+    for (let i = 0; i < out.length; i++) assert.strictEqual(out[i], lut[px[i]]);
+  }
+});
+test('READ_PIXELS answers in pieces of 240, in order; off the screen reads 0', () => {
+  const r = new Renderer({});
+  r.begin(30, 20);
+  r.exec(OP.FILL_SCREEN, Uint8Array.of(0x34, 0x12));
+  const got = ask(r, OP.READ_PIXELS, rect(7, -1, 0, 32, 20));
+  let at = 0;
+  for (const f of got) {
+    assert.deepStrictEqual([f[0], f[3], f[4], f[5]], [0xA5, BC.PIXEL_DATA, 7, 0]);
+    assert.strictEqual(f[1] | (f[2] << 8), f.length - 3);
+    assert.strictEqual(f[6] | (f[7] << 8), at);
+    at += (f.length - 10) / 2;
+  }
+  assert.strictEqual(at, 640);
+  assert.deepStrictEqual(Array.from(got[0].subarray(10, 14)), [0, 0, 0x34, 0x12]);
+});
+test('READ_CHECKSUM is the CRC-32 of the pixel bytes', () => {
+  const r = new Renderer({});
+  r.begin(8, 8);
+  r.exec(OP.FILL_SCREEN, Uint8Array.of(0x34, 0x12));
+  const f = ask(r, OP.READ_CHECKSUM, rect(9, 0, 0, 2, 1))[0];
+  assert.deepStrictEqual([f[3], f[4], f[5]], [BC.PIXEL_CHECKSUM, 9, 0]);
+  assert.strictEqual(new DataView(f.buffer, f.byteOffset + 6, 4).getUint32(0, true), crc32(Uint8Array.of(0x34, 0x12, 0x34, 0x12)));
+});
+test('no screen yet, or a bad rectangle: one frame with the reason', () => {
+  const r = new Renderer({});
+  assert.strictEqual(ask(r, OP.READ_PIXELS, rect(1, 0, 0, 4, 4))[0][5], 1);
+  r.begin(8, 8);
+  const bad = ask(r, OP.READ_PIXELS, rect(2, 0, 0, 0, 4));
+  assert.deepStrictEqual([bad.length, bad[0][5], bad[0].length], [1, 2, 10]);
+});
+
 console.log('FrameParser');
 test('parses a frame delivered one byte at a time', () => {
   const { got, parser } = collect();
