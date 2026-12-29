@@ -24,7 +24,8 @@ To run an example on a board, use `../ESP32PhoneDisplay/extras/tools/esp.py run 
 
 ## Traps
 
-- Up to four browsers share one buffer; a fifth is closed with code 4002. A joiner is painted from
-  the history, so anything that changes drawing state on the wire must be tracked in the core's
+- Up to four browsers share one buffer; a fifth is closed with code 4002. The logic is in the core's
+  `GfxClients.h`; `WebTransport` only does WiFi, the web server and moving bytes. A joiner is painted
+  from the history, so anything that changes drawing state on the wire must be tracked in the core's
   `GfxHistory.h`.
 - Character 255 of the built-in font draws a blank cell here and nothing in Adafruit_GFX 2.x.

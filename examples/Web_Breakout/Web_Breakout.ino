@@ -1,6 +1,7 @@
 // Web_Breakout - Breakout from ESP32PhoneDisplay, with a web browser as the display.
 // Open the URL printed on Serial (or http://esp32-display.local/). T1 = autoplay, T2 = player.
-// Ported from examples/Breakout: only the transport changed.
+// Ported from examples/Breakout: the transport changed, and a browser that joins or reloads
+// sees the game in progress (repaintGame) where the original starts a new one.
 // Breakout — classic breakout game, minimal port to ESP32PhoneDisplay
 //
 // Original sketch by Enrique Albertos (public domain).
@@ -81,6 +82,9 @@ void    checkBallExit(game_type*, game_state_type*, uint16_t, uint16_t);
 boolean noBricks(game_type*, game_state_type*);
 void    drawBoxedString(uint16_t, uint16_t, const char*, uint16_t, uint16_t, uint16_t);
 void    clearScreen();
+void    startDisplay();
+void    repaintGame();
+void    drawBanner();
 void    touchToStart();
 void    gameOverTouchToStart();
 int     readUiSelection(game_type*, game_state_type*);
@@ -127,9 +131,12 @@ const uint8_t   BIT_MASK[]      = {0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80};
 uint8_t         pointsForRow[]  = {7,7,5,5,3,3,1,1};
 
 // ── Volatile flags — set on network task (core 0), read on loop task (core 1) ─
-static volatile bool _drawPending = false;
+static volatile bool _drawPending = false;   // a browser needs the screen drawn
 static volatile bool _autoPlay    = false;
 static volatile int  _autoPlayMsg = 0;   // 1=ON, 2=OFF — printed from loop()
+
+// Text waiting over the game, redrawn with it
+static enum { NO_BANNER, BANNER_START, BANNER_GAME_OVER } _banner = NO_BANNER;
 
 // ── setup() ──────────────────────────────────────────────────────────────────
 
@@ -152,6 +159,11 @@ void setup()
         _drawPending = false;
     });
 
+    // A browser joined and could not be painted from the history, or the page came back in front.
+    transport.onRedrawRequest([]() {
+        _drawPending = true;
+    });
+
     // Lower WiFi latency (no modem sleep) - essential for a game.
     transport.setPowerSave(false);
 
@@ -162,10 +174,7 @@ void setup()
     _drawPending = false;
 
     level = 0;
-    display.begin(DISP_W, DISP_H);
-    display.setButton1("Auto");     // KEY1 = autoplay (buttons only exist if the sketch names them)
-    display.setButton2("Play");     // KEY2 = you play
-    ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
+    startDisplay();
     newGame(&games[0], &state);
 }
 
@@ -177,20 +186,8 @@ void loop()
     if (_autoPlayMsg == 1) { Serial.println("[Game] Auto-play ON");  Serial.flush(); _autoPlayMsg = 0; }
     if (_autoPlayMsg == 2) { Serial.println("[Game] Player mode ON"); Serial.flush(); _autoPlayMsg = 0; }
 
-    // Reconnect — restart game from beginning
-    if (_drawPending) {
-        _drawPending = false;
-        Serial.println("[Breakout] Reconnected — restarting");
-        Serial.flush();
-        level = 0;
-        state.score = 0;
-        display.begin(DISP_W, DISP_H);
-        display.setButton1("Auto");     // KEY1 = autoplay (buttons only exist if the sketch names them)
-        display.setButton2("Play");     // KEY2 = you play
-        ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
-        newGame(&games[0], &state);
-        return;
-    }
+    // A browser arrived: draw the game as it is
+    if (_drawPending) repaintGame();
 
     state.playerxold = state.playerx;
     readUiSelection(game, &state);
@@ -251,6 +248,45 @@ void newGame(game_type* g, game_state_type* s)
     updateScore(s->score);
     setupWall(game, s);
     display.flush();
+}
+
+void startDisplay()
+{
+    display.begin(DISP_W, DISP_H);
+    display.setButton1("Auto");     // KEY1 = autoplay (buttons only exist if the sketch names them)
+    display.setButton2("Play");     // KEY2 = you play
+    ts.begin(TOUCH_MODE_RESISTIVE, TOUCH_INTERVAL_MS);
+}
+
+// Draw everything from the game state.  The fillScreen() here also starts a new history.
+void repaintGame()
+{
+    _drawPending = false;
+    Serial.println("[Breakout] repainting the game");
+    startDisplay();
+    clearScreen();
+    updateLives(game->lives, state.remainingLives);
+    updateScore(state.score);
+    int colors[] = {RED,RED,BLUE,BLUE,YELLOW,YELLOW,GREEN,GREEN};
+    for (int i = 0; i < game->rows; i++)
+        for (int j = 0; j < game->columns; j++)
+            if (isBrickIn(state.wallState, j, i)) drawBrick(&state, j, i, colors[i]);   // only those left
+    display.fillRect(state.playerx, state.bottom, game->playerwidth, game->playerheight, YELLOW);
+    display.fillRect(state.ballx >> game->exponent, state.bally >> game->exponent,
+                     game->ballsize, game->ballsize, YELLOW);
+    drawBanner();
+    display.flush();
+}
+
+void drawBanner()
+{
+    if (_banner == BANNER_START) {
+        drawBoxedString(0, 200, "   BREAKOUT",      3, YELLOW, BLACK);
+        drawBoxedString(0, 240, "  TOUCH TO START", 2, RED,    BLACK);
+    } else if (_banner == BANNER_GAME_OVER) {
+        drawBoxedString(0, 180, "  GAME OVER",      3, YELLOW, BLACK);
+        drawBoxedString(0, 220, "  TOUCH TO START", 2, RED,    BLACK);
+    }
 }
 
 void setupStateSizes(game_type* g, game_state_type* s)
@@ -338,18 +374,20 @@ void hitBrick(game_state_type* s, int xBrick, int yRow)
 
 void touchToStart()
 {
-    drawBoxedString(0, 200, "   BREAKOUT",      3, YELLOW, BLACK);
-    drawBoxedString(0, 240, "  TOUCH TO START", 2, RED,    BLACK);
+    _banner = BANNER_START;
+    drawBanner();
     display.flush();
     while (waitForTouch() < 0) delay(20);
+    _banner = NO_BANNER;
 }
 
 void gameOverTouchToStart()
 {
-    drawBoxedString(0, 180, "  GAME OVER",      3, YELLOW, BLACK);
-    drawBoxedString(0, 220, "  TOUCH TO START", 2, RED,    BLACK);
+    _banner = BANNER_GAME_OVER;
+    drawBanner();
     display.flush();
     while (waitForTouch() < 0) delay(20);
+    _banner = NO_BANNER;
 }
 
 void updateScore(int score)
@@ -472,7 +510,7 @@ int readUiSelection(game_type* g, game_state_type* s)
 
 int waitForTouch()
 {
-    if (_drawPending) return 1;
+    if (_drawPending) repaintGame();     // then keep waiting
     if (_autoPlay) {
         static uint32_t autoWaitStart = 0;
         if (autoWaitStart == 0) autoWaitStart = millis();
