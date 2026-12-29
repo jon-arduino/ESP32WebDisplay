@@ -68,7 +68,8 @@ void WebTransport::startSoftAP() {
 }
 
 void WebTransport::begin() {
-    if (!_clients.begin(MAX_TX)) Serial.println("[Web] not enough memory for the transmit buffer");
+    if (!_clients.begin(_bufferSize)) Serial.println("[Web] not enough memory for the transmit buffer");
+    else if (_clients.capacity() < _bufferSize) Serial.printf("[Web] short of memory: transmit buffer is %u bytes\n", (unsigned)_clients.capacity());
 
     WiFi.persistent(false);
     const bool apOnly = _apSsid && _staTimeoutMs == 0;      // no station connection at all
