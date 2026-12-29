@@ -155,7 +155,7 @@ void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEvent
             }
             _holdOff = false;
         }
-        if (!_clients.add(c->id())) {
+        if (!_clients.add(c->id(), c->remoteIP().toString().c_str())) {
             Serial.printf("[Web] %d browsers connected: refusing %s\n", _clients.count(), c->remoteIP().toString().c_str());
             c->close(WS_CLOSE_FULL, "full");
             break;

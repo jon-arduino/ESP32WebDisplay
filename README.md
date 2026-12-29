@@ -5,7 +5,7 @@ Use any web browser as a remote [Adafruit_GFX](https://github.com/adafruit/Adafr
 Add-on for [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay). It is a separate library so iPhone-only users don't need the web code and its extra dependency.
 
 ## What you can draw
-Pixels, lines, rectangles, circles, triangles, bitmaps, text and custom fonts (`setFont` with any `GFXfont`), with the same pixels as Adafruit_GFX. The drawing functions come from ESP32PhoneDisplay, which does not have all of Adafruit_GFX yet: ellipses, rotated rectangles and some helpers are missing until 1.4. The full list is in [Adafruit_GFX compatibility](https://github.com/jon-arduino/ESP32PhoneDisplay/blob/main/docs/adafruit-gfx-compatibility.md). Reading pixels back (`readPixels`, `readChecksum`, `captureScreen`) works too; with several browsers the longest connected one that is visible answers. For a quick picture, press S in the page to save it as a PNG.
+Pixels, lines, rectangles, circles, triangles, bitmaps, text and custom fonts (`setFont` with any `GFXfont`), with the same pixels as Adafruit_GFX. The drawing functions come from ESP32PhoneDisplay, which does not have all of Adafruit_GFX yet: ellipses, rotated rectangles and some helpers are missing until 1.4. The full list is in [Adafruit_GFX compatibility](https://github.com/jon-arduino/ESP32PhoneDisplay/blob/main/docs/adafruit-gfx-compatibility.md). Reading pixels back (`readPixels`, `readChecksum`, `captureScreen`) works too; with several browsers the longest connected one that is visible answers, or the one you choose with `displays()` and `setReadSource()`. For a quick picture, press S in the page to save it as a PNG.
 
 ## Requirements
 - ESP32 or ESP32-S3

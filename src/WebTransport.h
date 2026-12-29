@@ -100,7 +100,9 @@ public:
     void onDisplayAvailable(std::function<void(bool)> cb)  { _clients.onDisplayAvailable(cb); }
     // Screen readback: one browser answers, the longest connected of those showing.
     void onPixelReply(PixelReplyFn cb)                     { _clients.onPixelReply(cb); }
-    uint32_t readerId(uint8_t source) const                { (void)source; return _clients.readerId(); }
+    // Each browser is a display of its own, named by its IP address.
+    uint8_t displays(GfxDisplayInfo *list, uint8_t max)    { return _clients.displays(list, max, GfxDisplayType::Web); }
+    void setReader(uint32_t id)                            { _clients.setReader(id); }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _clients.onVersion(cb); }
 
 #ifdef GFX_FONT_SLOTS   // ESP32PhoneDisplay 1.3+: fonts sent by the ESP, and which ones the browser keeps
