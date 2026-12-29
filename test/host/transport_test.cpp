@@ -179,6 +179,18 @@ int main()
     t.flush();
     CHECK(e.got.empty());
 
+    for (int psram = 0; psram < 2; psram++)             // the default buffer, and one the sketch chose
+        for (size_t mine : {0, 12000}) {
+            fakePsram = psram;
+            WebTransport w("ssid", "password");
+            if (mine) w.setBufferSize(mine);
+            w.begin();
+            AsyncWebSocketClient c2(9);
+            AsyncWebSocket::last->connect(c2);
+            CHECK(w.txSpace() == (mine ? mine : psram ? 24576u : 8192u));
+            AsyncWebSocket::last->disconnect(c2);
+        }
+
     several();
     printf("%s web transport\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
