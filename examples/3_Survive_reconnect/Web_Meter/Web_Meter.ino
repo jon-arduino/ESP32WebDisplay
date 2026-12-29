@@ -1,3 +1,6 @@
+// 3 Survive reconnects  |  Transport: Web
+// For: the simple reference for an app that repaints itself.
+//
 // Web_Meter - reference example: keep the screen's state in variables, and be able to redraw it.
 // Open the URL printed on Serial (or http://esp32-display.local/). "Hold" freezes the reading,
 // "Reset" clears the peak.

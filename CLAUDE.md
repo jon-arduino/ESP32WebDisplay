@@ -10,7 +10,7 @@ Read `CLAUDE.md` in ESP32PhoneDisplay first: the rules, tools and release order 
 
 - `web/index.html`: the page. It is embedded in `src/web/WebDisplayPage.h`; after editing it, run
   `python3 tools/embed_web.py` and commit both.
-- `src/`: `WebTransport`. `examples/`: sketches. `docs/web.md`: how it works.
+- `src/`: `WebTransport`. `examples/`: sketches, in folders by audience; test sketches in `extras/tests/`. `docs/web.md`: how it works.
 
 ## Test
 

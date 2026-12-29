@@ -1,23 +1,33 @@
-// Web_Multi_TouchPaint3 — an iPhone (BLE) and a web browser at the same time
+// 4 Showcase  |  Transport: BLE + WiFi + Web
+// For: several displays at once (tight on a classic ESP32).
 //
-// Same painting sketch as Web_TouchPaint3, but the display goes to a MultiTransport
-// that holds a BleTransport and a WebTransport.  Connect the iPhone app over BLE and
-// open the page in a browser: both show the same picture.  Whenever ANY display
+// Web_Multi3_TouchPaint3 — three displays at once: iPhone over BLE, iPhone over WiFi, and a browser
+//
+// Same painting sketch as Web_Multi_TouchPaint3, with a WiFiTransport added: one MultiTransport
+// holds a BleTransport, a WiFiTransport (TCP port 9000, for the iPhone app over WiFi) and a
+// WebTransport (the page on port 80).  All three show the same picture; whenever ANY display
 // becomes available the sketch repaints, and the repaint goes to all of them.
 //
-// Needs ESP32PhoneDisplay 1.2 or newer (MultiTransport) and this library.
-// (WiFi phone + browser at once is not possible with this example: both would
-// start their own WiFi connection.  BLE + browser is the combination shown here.)
+// WiFi and the web page use the same network and the same name (esp32-display.local).  Each
+// transport calls WiFi.begin() with the same credentials, so the second one may bounce the link
+// for a moment at start-up, before any display is connected.  Not tested on every board yet.
+// BLE shares the radio with WiFi, so WiFi modem sleep stays on (the library handles this).
 //
-// Serial Monitor:  b = drop the BLE link,  B = drop BLE and keep it away 6 s
-//                  w = drop the browser,   W = same for 6 s
-//   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no
-//   progress"); the other one carries on.
-//   Input: one display owns touch and keys; the other's input is ignored (not queued) until the owner
-//   has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns input.
+// Needs ESP32PhoneDisplay 1.2 or newer (MultiTransport) and this library.
+// Put your own network name and password in WIFI_SSID / WIFI_PASS below (the file has placeholders).
+//
+// Serial Monitor:  b = drop the BLE link,   B = drop BLE and keep it away 6 s
+//                  f = drop the WiFi phone, F = same for 6 s
+//                  w = drop the browser,    W = same for 6 s
+//   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
+//   the others carry on.  Up to four browsers can show it (fewer when memory is short); a second
+//   WiFi phone replaces the first.
+//   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
+//   owner has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns it.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
 #include <transport/BleTransport.h>
+#include <transport/WiFiTransport.h>
 #include <transport/MultiTransport.h>
 
 // ── Colours (RGB565) ──────────────────────────────────────────────────────────
@@ -51,6 +61,7 @@ const char *WIFI_PASS = "YOUR_PASSWORD";
 
 // ── Objects ───────────────────────────────────────────────────────────────────
 BleTransport      ble;
+WiFiTransport     wifi(WIFI_SSID, WIFI_PASS);   // iPhone app over WiFi
 WebTransport      web(WIFI_SSID, WIFI_PASS, "esp32-display");
 MultiTransport    transport;          // the sketch talks only to this
 ESP32PhoneDisplay display(transport);
@@ -101,6 +112,7 @@ void setup()
     // Callbacks only set flags.  They may run on a network task, so no drawing here.
     // Add the displays BEFORE their begin(); use the MultiTransport's callbacks.
     transport.add(ble);
+    transport.add(wifi);
     transport.add(web);
 
     transport.onConnected([]() {
@@ -127,6 +139,7 @@ void setup()
 
     ble.begin();         // advertises, waits for the iPhone app
     web.begin();         // joins WiFi, serves the page, then waits for a browser tab
+    wifi.begin();        // same network: starts the TCP server for the iPhone app
     Serial.println("[Web] Open the URL printed above (or http://esp32-display.local/)");
 }
 
@@ -143,7 +156,7 @@ void loop()
 
     if (!transport.canSend()) { delay(20); return; }
 
-    // ── Drain entire touch queue (as in BLE_TouchPaint2) ──────────────────────
+    // ── Drain entire touch queue (so fast strokes do not lag) ──────────────────────
     bool drew = false;
 
     while (ts.available()) {
@@ -276,6 +289,8 @@ void pollTestControls()
         int c = Serial.read();
         if      (c == 'b') ble.dropLink(0);
         else if (c == 'B') ble.dropLink(6000);
+        else if (c == 'f') wifi.dropLink(0);
+        else if (c == 'F') wifi.dropLink(6000);
         else if (c == 'w') web.dropLink(0);
         else if (c == 'W') web.dropLink(6000);
         else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());

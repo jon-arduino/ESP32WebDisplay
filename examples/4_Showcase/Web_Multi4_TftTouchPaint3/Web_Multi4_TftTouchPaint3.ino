@@ -1,3 +1,6 @@
+// 4 Showcase  |  Transport: BLE + WiFi + Web + TFT
+// For: several displays at once, one of them a real TFT.
+//
 // Web_Multi4_TftTouchPaint3 — four displays at once: iPhone over BLE, iPhone over WiFi, a browser,
 // and the real 320x480 TFT of the ESP32RemoteTFT hardware.
 //
@@ -162,7 +165,7 @@ void loop()
 
     if (!transport.canSend()) { delay(20); return; }
 
-    // ── Drain entire touch queue (as in BLE_TouchPaint2) ──────────────────────
+    // ── Drain entire touch queue (so fast strokes do not lag) ──────────────────────
     bool drew = false;
 
     while (ts.available()) {
