@@ -85,6 +85,8 @@ public:
     // that was drawn since the last fillScreen() or begin() -- while that fits the buffer.  Not
     // `override`: see below.
     bool keepsHistory() const { return true; }
+    // In a MultiTransport, browsers and the WiFi app read one shared buffer (needs the newer core).
+    bool shareLog(const std::shared_ptr<GfxLog> &log) override { return _clients.share(log); }
     void send(const uint8_t *data, uint16_t len) override;
     void flush() override;
     void reset() override;
