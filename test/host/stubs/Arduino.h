@@ -10,7 +10,7 @@
 extern uint32_t fakeMs;
 extern std::function<void()> onDelay;                   // runs while the code under test waits
 inline uint32_t millis() { return fakeMs; }
-inline void delay(uint32_t ms) { fakeMs += ms; }
+inline void delay(uint32_t ms) { fakeMs += ms; if (onDelay) onDelay(); }
 typedef int *SemaphoreHandle_t;
 typedef uint32_t TickType_t;
 #define portMAX_DELAY 0xffffffffu
