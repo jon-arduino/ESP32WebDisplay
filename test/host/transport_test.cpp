@@ -69,6 +69,7 @@ int main()
     int joins = 0, leaves = 0;
     t.onConnected([&] { joins++; });
     t.onDisconnected([&] { leaves++; });
+    t.setBufferSize(24576);                             // room for the big frames below
     t.begin();
     AsyncWebSocket &ws = *AsyncWebSocket::last;
 
@@ -187,7 +188,7 @@ int main()
             w.begin();
             AsyncWebSocketClient c2(9);
             AsyncWebSocket::last->connect(c2);
-            CHECK(w.txSpace() == (mine ? mine : psram ? 24576u : 8192u));
+            CHECK(w.txSpace() == (mine ? mine : psram ? 16384u : 8192u));
             AsyncWebSocket::last->disconnect(c2);
         }
 

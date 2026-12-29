@@ -58,7 +58,7 @@ public:
     // browser is connected. 0 = off (default).
     void setStatsInterval(uint32_t ms) { _statsMs = ms; }
 
-    // Size of the buffer between the sketch and the browsers, at least 4 KB.  Default: 8 KB, or 24 KB
+    // Size of the buffer between the sketch and the browsers, at least 4 KB.  Default: 8 KB, or 16 KB
     // on a board with PSRAM.  Larger covers longer breaks and more history for a browser that joins;
     // smaller saves RAM.  Call before begin().
     void setBufferSize(size_t bytes) { _bufferSize = bytes; }
@@ -116,7 +116,7 @@ public:
 
 private:
     static constexpr size_t   SMALL_TX  = 8192;    // default buffer size without PSRAM
-    static constexpr size_t   MAX_TX    = 24576;   // ...and with it
+    static constexpr size_t   MAX_TX    = 16384;   // ...and with it
 #ifdef GFX_MAX_FRAME_BYTES
     static_assert(MAX_TX >= GFX_MAX_FRAME_BYTES, "a maximum-size frame must fit the web transmit buffer");
 #endif
