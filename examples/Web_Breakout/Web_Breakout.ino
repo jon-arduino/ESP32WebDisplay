@@ -1,7 +1,8 @@
 // Web_Breakout - Breakout from ESP32PhoneDisplay, with a web browser as the display.
 // Open the URL printed on Serial (or http://esp32-display.local/). T1 = autoplay, T2 = player.
 // Ported from examples/Breakout: the transport changed, and a browser that joins or reloads
-// sees the game in progress (repaintGame) where the original starts a new one.
+// sees the game in progress (repaintGame) where the original starts a new one.  A reference
+// example for repainting, with Web_Meter as the simple one.
 // Breakout — classic breakout game, minimal port to ESP32PhoneDisplay
 //
 // Original sketch by Enrique Albertos (public domain).
@@ -65,6 +66,8 @@ typedef struct {
 
 // ── Forward declarations ──────────────────────────────────────────────────────
 void    newGame(game_type*, game_state_type*);
+void    drawMoved();
+void    freshScreen();
 void    setupState(game_type*, game_state_type*);
 void    setupStateSizes(game_type*, game_state_type*);
 void    setupWall(game_type*, game_state_type*);
@@ -133,6 +136,12 @@ uint8_t         pointsForRow[]  = {7,7,5,5,3,3,1,1};
 // ── Volatile flags — set on network task (core 0), read on loop task (core 1) ─
 static volatile bool _drawPending = false;   // a browser needs the screen drawn
 static volatile bool _autoPlay    = false;
+// The ball and paddle are drawn at most 40 times a second, and only when they have moved a pixel
+// or something drew over them.  The game itself runs as fast as before.
+#define FRAME_MS 25
+static bool _ballDirty = true, _paddleDirty = true;
+static int  _ballX, _ballY, _paddleX;          // where they are on the screen
+static uint32_t _frameMs = 0;
 static volatile int  _autoPlayMsg = 0;   // 1=ON, 2=OFF — printed from loop()
 
 // Text waiting over the game, redrawn with it
@@ -151,15 +160,16 @@ void setup()
         else if (key == '2') { _autoPlay = false; _autoPlayMsg = 2; }
     });
 
-    transport.onConnected([]() {
-        _drawPending = true;
+    // A browser needs the screen: it has just shown up and could not be restored from what was
+    // drawn before, or its page came back to the front.  See Web_Meter for the pattern.
+    transport.onDisplayAvailable([](bool on) {
+        if (on) _drawPending = true;
     });
 
     transport.onDisconnected([]() {
         _drawPending = false;
     });
 
-    // A browser joined and could not be painted from the history, or the page came back in front.
     transport.onRedrawRequest([]() {
         _drawPending = true;
     });
@@ -206,10 +216,7 @@ void loop()
                   state.ballx >> game->exponent,
                   state.bally >> game->exponent);
 
-    drawBall(state.ballx >> game->exponent, state.bally >> game->exponent,
-             state.ballxold >> game->exponent, state.ballyold >> game->exponent,
-             game->ballsize);
-    drawPlayer(game, &state);
+    if (millis() - _frameMs >= FRAME_MS) drawMoved();
     state.playerxold = state.playerx;
     state.ballxold   = state.ballx;
     state.ballyold   = state.bally;
@@ -228,7 +235,6 @@ void loop()
     }
 
     delay(5);
-    display.flush();
 }
 
 // ── Game functions ────────────────────────────────────────────────────────────
@@ -248,6 +254,7 @@ void newGame(game_type* g, game_state_type* s)
     updateScore(s->score);
     setupWall(game, s);
     display.flush();
+    freshScreen();
 }
 
 void startDisplay()
@@ -274,6 +281,7 @@ void repaintGame()
     display.fillRect(state.playerx, state.bottom, game->playerwidth, game->playerheight, YELLOW);
     display.fillRect(state.ballx >> game->exponent, state.bally >> game->exponent,
                      game->ballsize, game->ballsize, YELLOW);
+    freshScreen();
     drawBanner();
     display.flush();
 }
@@ -287,6 +295,42 @@ void drawBanner()
         drawBoxedString(0, 180, "  GAME OVER",      3, YELLOW, BLACK);
         drawBoxedString(0, 220, "  TOUCH TO START", 2, RED,    BLACK);
     }
+}
+
+// Bring the ball and paddle on screen up to date
+void drawMoved()
+{
+    const int x = state.ballx >> game->exponent, y = state.bally >> game->exponent;
+    bool drew = false;
+    if (x != _ballX || y != _ballY || _ballDirty) {
+        drawBall(x, y, _ballX, _ballY, game->ballsize);
+        if (max(y, _ballY) + game->ballsize > state.bottom) _paddleDirty = true;    // may have cut into it
+        _ballX = x;
+        _ballY = y;
+        _ballDirty = false;
+        drew = true;
+    }
+    if (state.playerx != _paddleX || _paddleDirty) {
+        if (state.playerx != _paddleX && _ballY + game->ballsize > state.bottom) _ballDirty = true;
+        state.playerxold = _paddleX;           // drawPlayer() erases from here
+        drawPlayer(game, &state);
+        _paddleX = state.playerx;
+        _paddleDirty = false;
+        drew = true;
+    }
+    if (drew) {
+        display.flush();
+        _frameMs = millis();
+    }
+}
+
+// The screen has just been drawn afresh: nothing old to erase, ball and paddle are due
+void freshScreen()
+{
+    _ballX   = state.ballx >> game->exponent;
+    _ballY   = state.bally >> game->exponent;
+    _paddleX = state.playerx;
+    _ballDirty = _paddleDirty = true;
 }
 
 void setupStateSizes(game_type* g, game_state_type* s)
@@ -345,6 +389,7 @@ boolean noBricks(game_type* g, game_state_type* s)
 void drawPlayer(game_type* g, game_state_type* s)
 {
     display.fillRect(s->playerx, s->bottom, g->playerwidth, g->playerheight, YELLOW);
+    if (s->playerx == s->playerxold) return;          // nothing to erase
     if (s->playerx < s->playerxold)
         display.fillRect(s->playerx + g->playerwidth, s->bottom,
                          abs(s->playerx - s->playerxold), g->playerheight, backgroundColor);
@@ -355,21 +400,20 @@ void drawPlayer(game_type* g, game_state_type* s)
 
 void drawBall(int x, int y, int xold, int yold, int ballsize)
 {
-    if      (xold<=x && yold<=y) { display.fillRect(xold,yold,ballsize,y-yold,BLACK); display.fillRect(xold,yold,x-xold,ballsize,BLACK); }
-    else if (xold>=x && yold>=y) { display.fillRect(x+ballsize,yold,xold-x,ballsize,BLACK); display.fillRect(xold,y+ballsize,ballsize,yold-y,BLACK); }
-    else if (xold<=x && yold>=y) { display.fillRect(xold,yold,x-xold,ballsize,BLACK); display.fillRect(xold,y+ballsize,ballsize,yold-y,BLACK); }
-    else                         { display.fillRect(xold,yold,ballsize,y-yold,BLACK); display.fillRect(x+ballsize,yold,xold-x,ballsize,BLACK); }
+    // Erase the strips the ball has left (none if it has not moved that way), then draw it
+    const int w = min(abs(x - xold), ballsize), h = min(abs(y - yold), ballsize);
+    if (h) display.fillRect(xold, y > yold ? yold : yold + ballsize - h, ballsize, h, BLACK);
+    if (w) display.fillRect(x > xold ? xold : xold + ballsize - w, yold, w, ballsize, BLACK);
     display.fillRect(x, y, ballsize, ballsize, YELLOW);
 }
 
 void hitBrick(game_state_type* s, int xBrick, int yRow)
 {
     s->score += pointsForRow[yRow];
-    drawBrick(s, xBrick, yRow, WHITE);
-    drawBrick(s, xBrick, yRow, BLUE);
     drawBrick(s, xBrick, yRow, backgroundColor);
     unsetBrick(s->wallState, xBrick, yRow);
     updateScore(s->score);
+    _ballDirty = true;
 }
 
 void touchToStart()
@@ -417,10 +461,7 @@ int checkCornerCollision(game_type* g, game_state_type* s, uint16_t x, uint16_t 
     if (y > (uint16_t)s->walltop && y < (uint16_t)s->wallbottom) {
         int yRow = (y - s->walltop) / s->brickheight;
         int xCol = x / s->brickwidth;
-        if (xCol > 7) {
-          Serial.println("Error: hit xCol =8");
-          xCol=7;
-        } // jpl this could create out of bounds array access.   array is 0..7
+        if (xCol > 7) xCol = 7;     // the right edge belongs to the last column
 
         if (isBrickIn(s->wallState, xCol, yRow)) { hitBrick(s, xCol, yRow); return 1; }
     }
