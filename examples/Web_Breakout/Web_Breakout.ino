@@ -1,7 +1,8 @@
 // Web_Breakout - Breakout from ESP32PhoneDisplay, with a web browser as the display.
 // Open the URL printed on Serial (or http://esp32-display.local/). T1 = autoplay, T2 = player.
 // Ported from examples/Breakout: the transport changed, and a browser that joins or reloads
-// sees the game in progress (repaintGame) where the original starts a new one.
+// sees the game in progress (repaintGame) where the original starts a new one.  A reference
+// example for repainting, with Web_Meter as the simple one.
 // Breakout — classic breakout game, minimal port to ESP32PhoneDisplay
 //
 // Original sketch by Enrique Albertos (public domain).
@@ -151,15 +152,16 @@ void setup()
         else if (key == '2') { _autoPlay = false; _autoPlayMsg = 2; }
     });
 
-    transport.onConnected([]() {
-        _drawPending = true;
+    // A browser needs the screen: it has just shown up and could not be restored from what was
+    // drawn before, or its page came back to the front.  See Web_Meter for the pattern.
+    transport.onDisplayAvailable([](bool on) {
+        if (on) _drawPending = true;
     });
 
     transport.onDisconnected([]() {
         _drawPending = false;
     });
 
-    // A browser joined and could not be painted from the history, or the page came back in front.
     transport.onRedrawRequest([]() {
         _drawPending = true;
     });
