@@ -40,7 +40,7 @@ void loop() {
     }
 }
 ```
-Open the URL printed on Serial (or `http://esp32-display.local/`). Examples: `Web_HelloWorld`, `Web_TouchPaint3` (survives a lost connection), `Web_Bitmaps`, `Web_Meter` and `Web_Breakout` (the reference examples for repainting, below). With ESP32PhoneDisplay 1.2 or newer, `Web_Multi_TouchPaint3` shows a BLE iPhone and a browser at the same time (`MultiTransport`). `Web_Multi3_TouchPaint3` adds the WiFi iPhone app as a third display. `Web_Multi4_TftTouchPaint3` adds a real 320x480 TFT with touch (the ESP32RemoteTFT hardware: ST7796S + FT6336U) as a fourth, with one call, `transport.add(tft)`; it needs ESP32PhoneDisplay 1.2 or newer. `remote_GFX_Demo` is a stand-alone demo that needs no WiFi network: the ESP32 opens its own access point "Remote_GFX", shows a start screen with the address and the state of every connection (BLE phone, WiFi phone, browser, TFT), and runs Touch Paint or Breakout on all displays at once.
+Open the URL printed on Serial (or `http://esp32-display.local/`). More sketches: see Examples below.
 
 ## Repainting: the reference examples
 The library can restore a browser by replaying what was drawn, but only while that fits its buffer, which is meant for short breaks. An app should not depend on it: keep what is on screen in variables, and have one function that draws all of it.
@@ -52,24 +52,27 @@ transport.onRedrawRequest([]() { screenNeeded = true; });
 if (screenNeeded) { screenNeeded = false; drawScreen(); }   // begin(), buttons, fillScreen(), everything
 ```
 
-- [`Web_Meter`](examples/Web_Meter/Web_Meter.ino), the simple one: three variables, `drawScreen()` for all of it, `updateReading()` for what changes.
-- [`Web_Breakout`](examples/Web_Breakout/Web_Breakout.ino), a game: `repaintGame()` rebuilds the screen from the game state, including the bricks already broken, without interrupting play.
+- [`Web_Meter`](examples/3_Survive_reconnect/Web_Meter/Web_Meter.ino), the simple one: three variables, `drawScreen()` for all of it, `updateReading()` for what changes.
+- [`Web_Breakout`](examples/3_Survive_reconnect/Web_Breakout/Web_Breakout.ino), a game: `repaintGame()` rebuilds the screen from the game state, including the bricks already broken, without interrupting play.
 
-**Which examples repaint.** All the web examples can redraw their screen when asked:
+## Examples
 
-| Example | What comes back |
-|---|---|
-| `Web_Meter`, `Web_Breakout` | everything, from the sketch's variables (start with these) |
-| `Web_TouchPaint3`, `Web_Multi_TouchPaint3`, `Web_Multi3_TouchPaint3`, `Web_Multi4_TftTouchPaint3` | the controls and the last 4000 painted dots |
-| `Web_HelloWorld`, `Web_Bitmaps`, `Web_Bitmaps1` | their screen, drawn again from the start |
-| `remote_GFX_Demo` | the screen that is showing |
+The folders say who each example is for, and each sketch says the same at the top. All of them can repaint their screen.
 
-## The buffer, and memory
-**What it is for.** Drawing commands pass through a buffer on their way to the browsers. It also remembers what was drawn since the last `fillScreen()`, so a browser that reloads or drops out briefly can be painted again without the sketch doing anything. It is a list of commands, not a copy of the screen. Once more has been drawn than it holds (a game or an animation gets there quickly), the library asks the sketch to repaint instead. An app that needs to come back reliably should be able to repaint itself.
+| Group | Example | Needs | What it shows |
+|---|---|---|---|
+| **1 Start here** | `Web_HelloWorld` | web only | a browser as the display |
+| **3 Survive reconnects** | `Web_Meter` | web only | the simple reference: redraws everything from its variables |
+| | `Web_Breakout` | web only | a game in progress comes back |
+| | `Web_TouchPaint3` | web only | the controls and the last 4000 painted dots come back |
+| **4 Showcase** | `Web_Multi_TouchPaint3` | BLE + web | two displays at once |
+| | `Web_Multi3_TouchPaint3` | BLE + WiFi + web | three at once |
+| | `Web_Multi4_TftTouchPaint3` | BLE + WiFi + web + TFT | four at once |
+| | `remote_GFX_Demo` | BLE + WiFi + web + TFT | stand-alone demo on the board's own WiFi network |
 
-**How big.** 8 KB, or 16 KB on a board with PSRAM, shared by all browsers. Set your own with `transport.setBufferSize(bytes)` before `begin()` (at least 4 KB): larger covers more drawing and longer breaks, smaller saves RAM. One frame must fit in it (the library's frames are at most 4 KB).
+**Start with one transport.** On a classic ESP32 (DevKit V1) a web-only sketch had about 170 KB of memory free; with BLE and the WiFi app as well, about 58 KB, and several browsers loading the page at the same moment could crash it.
 
-No PSRAM is needed. If memory is short when a browser joins, the sketch is asked to repaint, and when it is very short a further browser is refused. With BLE and the WiFi app running as well, a classic ESP32 may only manage one or two browsers.
+For moving an existing TFT sketch over, see "Port a sketch" in the [ESP32PhoneDisplay examples](https://github.com/jon-arduino/ESP32PhoneDisplay#examples). Bitmap test patterns are in `extras/tests`.
 
 ## Behaviour
 - Up to four browsers show the same display. One that joins or reloads is painted from what was drawn since the last `fillScreen()`, without bothering the others. One browser at a time has touch and keys (until idle for 2 s). A fifth is refused until there is room.

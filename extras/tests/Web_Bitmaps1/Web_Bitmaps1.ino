@@ -1,3 +1,6 @@
+// Test sketch  |  Transport: Web
+// For: bitmap test pattern, second version.
+//
 // Web_Bitmaps - test pattern for 1-bit bitmaps (drawBitmap) on a browser display.
 //
 // What it exercises:

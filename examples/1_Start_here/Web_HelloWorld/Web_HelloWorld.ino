@@ -1,3 +1,6 @@
+// 1 Start here  |  Transport: Web
+// For: your first sketch: a browser as the display.
+//
 // Web_HelloWorld - a web browser as the display. Open the URL printed on Serial
 // (or http://esp32-display.local/). Touch paints dots; the two buttons clear and redraw.
 #include <ESP32WebDisplay.h>

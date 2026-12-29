@@ -1,35 +1,27 @@
-// Web_Multi4_TftTouchPaint3 — four displays at once: iPhone over BLE, iPhone over WiFi, a browser,
-// and the real 320x480 TFT of the ESP32RemoteTFT hardware.
+// 4 Showcase  |  Transport: BLE + Web
+// For: several displays at once.
 //
-// Same painting sketch as Web_Multi3_TouchPaint3.  The TFT is a real Adafruit_GFX display: it is
-// added with ONE call, transport.add(tft), and every drawing call the sketch makes is also made on
-// it directly (no decoding, no buffering).  Its touch panel is added with transport.setLocalTouch();
-// the sketch reads touch from ts as always.  Everything the sketch draws appears on all four.
+// Web_Multi_TouchPaint3 — an iPhone (BLE) and a web browser at the same time
 //
-// Hardware and libraries: see TftBoard.h (ESP32-S3 or DevKit V1, ST7796S, FT6336U).  First start asks
-// for four taps on crosshairs on the TFT (skipped if ESP32RemoteTFT already calibrated this board).
-// If the sketch is too big for the default partition, choose "Huge APP" (Tools > Partition Scheme).
+// Same painting sketch as Web_TouchPaint3, but the display goes to a MultiTransport
+// that holds a BleTransport and a WebTransport.  Connect the iPhone app over BLE and
+// open the page in a browser: both show the same picture.  Whenever ANY display
+// becomes available the sketch repaints, and the repaint goes to all of them.
 //
 // Needs ESP32PhoneDisplay 1.2 or newer (MultiTransport) and this library.
-// Put your own network name and password in WIFI_SSID / WIFI_PASS below (the file has placeholders).
+// (WiFi phone + browser at once is not possible with this example: both would
+// start their own WiFi connection.  BLE + browser is the combination shown here.)
 //
-// Serial Monitor:  b = drop the BLE link,   B = drop BLE and keep it away 6 s
-//                  f = drop the WiFi phone, F = same for 6 s
-//                  w = drop the browser,    W = same for 6 s
-//   The BOOT button (GPIO0) drops the browser: short press = now, long press = 6 s.
-//   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
-//   the others carry on.  Up to four browsers can show it (fewer when memory is short); a second
-//   WiFi phone replaces the first.  The TFT is always there: it never leaves.
-//   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
-//   owner has been silent for 2 s, then the next display to touch takes over (TFT included).
-//   Serial: i = who owns it (4 = the TFT),  h = memory report (heap, program size).
-//   Whenever a phone or browser joins, the sketch repaints everything, so the TFT redraws once too.
+// Serial Monitor:  b = drop the BLE link,  B = drop BLE and keep it away 6 s
+//                  w = drop the browser,   W = same for 6 s
+//   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no
+//   progress"); the other one carries on.
+//   Input: one display owns touch and keys; the other's input is ignored (not queued) until the owner
+//   has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns input.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
 #include <transport/BleTransport.h>
-#include <transport/WiFiTransport.h>
 #include <transport/MultiTransport.h>
-#include "TftBoard.h"          // the TFT and its touch panel (this folder)
 
 // ── Colours (RGB565) ──────────────────────────────────────────────────────────
 #define BLACK   0x0000
@@ -43,8 +35,8 @@
 #define DKGREY  0x4208
 
 // ── Layout ────────────────────────────────────────────────────────────────────
-#define DISP_W       320
-#define DISP_H       480
+#define DISP_W       240
+#define DISP_H       320
 #define HEADER_H      24
 #define SWATCH_H      30
 #define SWATCH_W      30
@@ -58,11 +50,10 @@ const char *WIFI_SSID = "YOUR_SSID";
 const char *WIFI_PASS = "YOUR_PASSWORD";
 
 // ── Test controls ─────────────────────────────────────────────────────────────
-#define TEST_BUTTON_PIN  0     // BOOT button (GPIO0 on S3 and DevKit).  -1 = console only.
+#define TEST_BUTTON_PIN  0     // Heltec WiFi LoRa 32 V3 "PRG" button.  -1 = console only.
 
 // ── Objects ───────────────────────────────────────────────────────────────────
 BleTransport      ble;
-WiFiTransport     wifi(WIFI_SSID, WIFI_PASS);   // iPhone app over WiFi
 WebTransport      web(WIFI_SSID, WIFI_PASS, "esp32-display");
 MultiTransport    transport;          // the sketch talks only to this
 ESP32PhoneDisplay display(transport);
@@ -106,9 +97,6 @@ void setup()
 {
     Serial.begin(115200);
 
-    // The real display first: it must be ready before the sketch draws.
-    if (!tftBegin()) Serial.println("[TFT] not ready: continuing with the phones and the browser only");
-
 #if TEST_BUTTON_PIN >= 0
     pinMode(TEST_BUTTON_PIN, INPUT_PULLUP);
 #endif
@@ -116,10 +104,7 @@ void setup()
     // Callbacks only set flags.  They may run on a network task, so no drawing here.
     // Add the displays BEFORE their begin(); use the MultiTransport's callbacks.
     transport.add(ble);
-    transport.add(wifi);
     transport.add(web);
-    transport.add(tft);                       // the real TFT: plain Adafruit_GFX calls, always available
-    transport.setLocalTouch(tftTouch);        // and its touch panel
 
     transport.onConnected([]() {
         Serial.println("[Multi] a display connected");
@@ -145,7 +130,6 @@ void setup()
 
     ble.begin();         // advertises, waits for the iPhone app
     web.begin();         // joins WiFi, serves the page, then waits for a browser tab
-    wifi.begin();        // same network: starts the TCP server for the iPhone app
     Serial.println("[Web] Open the URL printed above (or http://esp32-display.local/)");
 }
 
@@ -295,20 +279,9 @@ void pollTestControls()
         int c = Serial.read();
         if      (c == 'b') ble.dropLink(0);
         else if (c == 'B') ble.dropLink(6000);
-        else if (c == 'f') wifi.dropLink(0);
-        else if (c == 'F') wifi.dropLink(6000);
         else if (c == 'w') web.dropLink(0);
         else if (c == 'W') web.dropLink(6000);
         else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());
-        else if (c == 'h') {            // memory report
-            Serial.printf("[Mem] heap: %u of %u bytes free, lowest ever %u, largest free block %u\n",
-                          (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getHeapSize(),
-                          (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
-            Serial.printf("[Mem] program: %u bytes of %u (%u free); dots[] %u bytes; up %lu s; stalls dropped %u; input discarded %u\n",
-                          (unsigned)ESP.getSketchSize(), (unsigned)(ESP.getSketchSize() + ESP.getFreeSketchSpace()),
-                          (unsigned)ESP.getFreeSketchSpace(), (unsigned)sizeof(dots), millis() / 1000UL,
-                          (unsigned)transport.stallDrops(), (unsigned)transport.inputDiscarded());
-        }
     }
 
 #if TEST_BUTTON_PIN >= 0

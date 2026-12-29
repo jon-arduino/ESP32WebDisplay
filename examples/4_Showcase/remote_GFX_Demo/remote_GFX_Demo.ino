@@ -1,3 +1,6 @@
+// 4 Showcase  |  Transport: BLE + WiFi + Web + TFT
+// For: stand-alone demo on the board's own WiFi network.
+//
 // remote_GFX_Demo — a stand-alone demo that needs no WiFi network and no phone setup.
 //
 // The ESP32 opens its own WiFi network "Remote_GFX" (no password) and shows a start screen on

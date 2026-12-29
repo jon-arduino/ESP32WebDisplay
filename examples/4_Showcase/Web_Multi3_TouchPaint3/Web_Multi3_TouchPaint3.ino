@@ -1,39 +1,34 @@
-// Web_TouchPaint3 — finger painting in a browser that survives a lost connection
+// 4 Showcase  |  Transport: BLE + WiFi + Web
+// For: several displays at once (tight on a classic ESP32).
 //
-// Web version of BLE_TouchPaint3 / WiFi_TouchPaint3.  Only the
-// transport and the test-control wording differ; the restore logic is identical,
-// so BLE, WiFi and Web behave the same after a lost connection.  What is new compared
-// with the original TouchPaint examples:
+// Web_Multi3_TouchPaint3 — three displays at once: iPhone over BLE, iPhone over WiFi, and a browser
 //
-//   THE ESP32 IS ALWAYS THE MASTER.  The browser is only a display: every time it
-//   (re)connects it starts blank, with touch switched off.  This sketch therefore
-//   keeps its own model of the picture (a ring buffer of dots) and, whenever the
-//   browser says its display is available, repaints everything from that model.
+// Same painting sketch as Web_Multi_TouchPaint3, with a WiFiTransport added: one MultiTransport
+// holds a BleTransport, a WiFiTransport (TCP port 9000, for the iPhone app over WiFi) and a
+// WebTransport (the page on port 80).  All three show the same picture; whenever ANY display
+// becomes available the sketch repaints, and the repaint goes to all of them.
 //
-//   paintAll() is the ONLY place that draws a session, and it always runs in
-//   this order:
+// WiFi and the web page use the same network and the same name (esp32-display.local).  Each
+// transport calls WiFi.begin() with the same credentials, so the second one may bounce the link
+// for a moment at start-up, before any display is connected.  Not tested on every board yet.
+// BLE shares the radio with WiFi, so WiFi modem sleep stays on (the library handles this).
 //
-//       BEGIN -> title -> background/chrome -> replay the dots -> flush -> TOUCH_BEGIN
+// Needs ESP32PhoneDisplay 1.2 or newer (MultiTransport) and this library.
+// Put your own network name and password in WIFI_SSID / WIFI_PASS below (the file has placeholders).
 //
-//   TOUCH_BEGIN goes last on purpose.  The browser ignores touch until it receives
-//   it, so the user cannot paint into a half-restored picture.  That is the
-//   "display is current, send touch now" handshake — no extra protocol needed.
-//
-//   The first connection and a reconnect are the same code path (the dot list is
-//   just empty the first time).
-//
-// Testing without walking away  (needs WebTransport::dropLink()):
-//
-//   Serial Monitor:   d = drop the link; the browser reconnects at its next retry
-//                     D = drop, then close every new connection for 6 s  ("out of range")
-//                     L = same for 20 s  (the browser flickers connect/disconnect meanwhile)
-//   Button (TEST_BUTTON_PIN, active low):  short press = d,  hold >= 1 s = D
-//
-// The ESP closes the WebSocket itself, so this exercises the page's
-// auto-reconnect (with its backoff) and this sketch's restore — not dead-link detection
-// or router-level dead-link detection (use a real walk-away / WiFi off for those).
+// Serial Monitor:  b = drop the BLE link,   B = drop BLE and keep it away 6 s
+//                  f = drop the WiFi phone, F = same for 6 s
+//                  w = drop the browser,    W = same for 6 s
+//   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
+//   the others carry on.  Up to four browsers can show it (fewer when memory is short); a second
+//   WiFi phone replaces the first.
+//   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
+//   owner has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns it.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
+#include <transport/BleTransport.h>
+#include <transport/WiFiTransport.h>
+#include <transport/MultiTransport.h>
 
 // ── Colours (RGB565) ──────────────────────────────────────────────────────────
 #define BLACK   0x0000
@@ -65,7 +60,10 @@ const char *WIFI_PASS = "YOUR_PASSWORD";
 #define TEST_BUTTON_PIN  0     // Heltec WiFi LoRa 32 V3 "PRG" button.  -1 = console only.
 
 // ── Objects ───────────────────────────────────────────────────────────────────
-WebTransport      transport(WIFI_SSID, WIFI_PASS, "esp32-display");
+BleTransport      ble;
+WiFiTransport     wifi(WIFI_SSID, WIFI_PASS);   // iPhone app over WiFi
+WebTransport      web(WIFI_SSID, WIFI_PASS, "esp32-display");
+MultiTransport    transport;          // the sketch talks only to this
 ESP32PhoneDisplay display(transport);
 RemoteTouchScreen ts(transport);
 
@@ -112,14 +110,19 @@ void setup()
 #endif
 
     // Callbacks only set flags.  They may run on a network task, so no drawing here.
+    // Add the displays BEFORE their begin(); use the MultiTransport's callbacks.
+    transport.add(ble);
+    transport.add(wifi);
+    transport.add(web);
+
     transport.onConnected([]() {
-        Serial.println("[Web] Connected");
+        Serial.println("[Multi] a display connected");
         _lastX = -1;                   // never continue a stroke across a reconnect
         _lastY = -1;
     });
 
     transport.onDisconnected([]() {
-        Serial.println("[Web] Disconnected");
+        Serial.println("[Multi] last display disconnected");
         _lastX = -1;
         _lastY = -1;
         // Nothing else to clean up: the browser forgets everything on its own, and
@@ -134,8 +137,9 @@ void setup()
         if (available) _paintPending = true;
     });
 
-//    transport.setStatsInterval(5000);   // optional: periodic [Web] diagnostics line
-    transport.begin();   // joins WiFi, serves the page, then waits for a browser tab
+    ble.begin();         // advertises, waits for the iPhone app
+    web.begin();         // joins WiFi, serves the page, then waits for a browser tab
+    wifi.begin();        // same network: starts the TCP server for the iPhone app
     Serial.println("[Web] Open the URL printed above (or http://esp32-display.local/)");
 }
 
@@ -283,9 +287,13 @@ void pollTestControls()
 {
     while (Serial.available()) {
         int c = Serial.read();
-        if      (c == 'd') transport.dropLink(0);
-        else if (c == 'D') transport.dropLink(6000);
-        else if (c == 'L') transport.dropLink(20000);
+        if      (c == 'b') ble.dropLink(0);
+        else if (c == 'B') ble.dropLink(6000);
+        else if (c == 'f') wifi.dropLink(0);
+        else if (c == 'F') wifi.dropLink(6000);
+        else if (c == 'w') web.dropLink(0);
+        else if (c == 'W') web.dropLink(6000);
+        else if (c == 'i') Serial.printf("[Multi] input owner: %d (-1 = free)\n", (int)transport.inputOwner());
     }
 
 #if TEST_BUTTON_PIN >= 0
@@ -297,7 +305,7 @@ void pollTestControls()
     } else if (!down && downAt != 0) {
         uint32_t held = now - downAt;
         downAt = 0;
-        if (held > 30) transport.dropLink(held >= 1000 ? 6000 : 0);   // debounce, then act
+        if (held > 30) web.dropLink(held >= 1000 ? 6000 : 0);   // debounce, then act
     }
 #endif
 }
