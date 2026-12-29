@@ -185,7 +185,7 @@ private:
     // input owner
     int      _owner = -1;
     bool     _fingerDown = false;
-    uint32_t _inputIdleMs = 5000, _lastInputMs = 0;
+    uint32_t _inputIdleMs = 2000, _lastInputMs = 0;
     int16_t  _lastX = 0, _lastY = 0;
     std::function<void(uint8_t, int16_t, int16_t, uint8_t)> _onTouch;
     std::function<void(uint8_t)>                            _onKey;

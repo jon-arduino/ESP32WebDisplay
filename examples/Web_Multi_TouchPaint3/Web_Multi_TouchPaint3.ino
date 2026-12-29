@@ -14,7 +14,7 @@
 //   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no
 //   progress"); the other one carries on.
 //   Input: one display owns touch and keys; the other's input is ignored (not queued) until the owner
-//   has been silent for 5 s, then the next display to touch takes over.  Serial: i = who owns input.
+//   has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns input.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen
 #include <transport/BleTransport.h>

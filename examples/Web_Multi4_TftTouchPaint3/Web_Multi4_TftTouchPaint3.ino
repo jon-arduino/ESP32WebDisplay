@@ -21,7 +21,7 @@
 //   the others carry on.  One display per transport: a second WiFi phone, or a second browser,
 //   replaces the first.  The TFT is always there: it never leaves.
 //   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
-//   owner has been silent for 5 s, then the next display to touch takes over (TFT included).
+//   owner has been silent for 2 s, then the next display to touch takes over (TFT included).
 //   Serial: i = who owns it (4 = the TFT),  h = memory report (heap, program size).
 //   Whenever a phone or browser joins, the sketch repaints everything, so the TFT redraws once too.
 

@@ -19,7 +19,7 @@ The start screen shows the network name (green dot = started), the web address, 
 | iPhone app over WiFi | Join WiFi **Remote_GFX**, then connect in the app (WiFi) |
 | iPhone app over Bluetooth | Connect to **Remote_GFX** in the app (Bluetooth) |
 
-One display owns touch at a time; after 5 s without input another display can take over by touching. Everybody sees everything.
+One display owns touch at a time; after 2 s without input another display can take over by touching. Everybody sees everything.
 
 ## Build
 

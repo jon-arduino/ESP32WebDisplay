@@ -1,6 +1,7 @@
 #include "WebTransport.h"
 #include "web/WebDisplayPage.h"
 #include <ESPmDNS.h>
+#include <algorithm>
 #include <esp_wifi.h>
 #if defined(__has_include)
 #  if __has_include("esp_netif.h")
@@ -263,9 +264,10 @@ void WebTransport::repaintAll() {
 bool WebTransport::acceptInput(int i, bool down, bool up) {
     const uint32_t now = millis();
     if (_inputIdleMs && _owner != i) {
-        // Free: nobody, or idle long enough (a finger down that sends nothing for twice as long was lost).
+        // Free: nobody, or idle long enough.  A finger held still sends nothing, so one that is down
+        // counts as lost only after 10 s (or twice the idle time, if that is longer).
         const uint32_t idle = now - _lastInputMs;
-        const bool isFree = _owner < 0 || !_b[_owner].used || idle >= (_fingerDown ? 2 * _inputIdleMs : _inputIdleMs);
+        const bool isFree = _owner < 0 || !_b[_owner].used || idle >= (_fingerDown ? std::max<uint32_t>(10000, 2 * _inputIdleMs) : _inputIdleMs);
         if (!isFree) return false;
         if (_fingerDown && _onTouch) _onTouch(BC_CMD_TOUCH_UP, _lastX, _lastY, 0);
         _fingerDown = false;

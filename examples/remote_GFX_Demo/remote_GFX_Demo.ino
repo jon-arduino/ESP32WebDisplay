@@ -23,7 +23,7 @@
 //
 // Serial Monitor:  1 = Touch Paint,  2 = Breakout,  m = start screen,  h = memory report.
 //
-// One display owns the touch input at a time: after 5 s without input another display can take
+// One display owns the touch input at a time: after 2 s without input another display can take
 // over by touching.  Everybody sees everything.
 
 #include <ESP32WebDisplay.h>   // also pulls in ESP32PhoneDisplay and RemoteTouchScreen

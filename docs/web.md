@@ -22,7 +22,7 @@ Up to four browsers (`WebTransport::MAX_BROWSERS`) show the same picture. All re
 
 **Events.** `onConnected` fires for the first browser, `onDisconnected` when the last one leaves. `onDisplayAvailable(false)` fires when no page is in front.
 
-**Input.** One browser has touch and keys until it has been idle for 5 s (`setInputIdleMs()`; 0 takes input from all).
+**Input.** One browser has touch and keys until it has been idle for 2 s (`setInputIdleMs()`; 0 takes input from all).
 
 **Limits.** A slow browser slows the sketch, and one that stops reading for 10 s is dropped (it reconnects and is painted again). A fifth browser is closed with code **4002**; its page says the display is full and keeps trying. With more than one browser, fonts are sent each time instead of relying on a browser's font cache.
 

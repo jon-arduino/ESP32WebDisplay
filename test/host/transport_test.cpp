@@ -81,10 +81,16 @@ static void several()
     say(ws, b, BC_CMD_KEY1, {});
     say(ws, b, BC_CMD_TOUCH_DOWN, at);
     CHECK(keys == 1 && touches.empty());
-    fakeMs += 5000;
+    fakeMs += 1999;
+    say(ws, b, BC_CMD_KEY1, {});
+    CHECK(keys == 1);
+    fakeMs += 1;
     say(ws, b, BC_CMD_TOUCH_DOWN, at);
     say(ws, a, BC_CMD_KEY1, {});
     CHECK(keys == 1 && (touches == std::vector<int>{BC_CMD_TOUCH_DOWN}));
+    fakeMs += 9000;                                     // a finger held still keeps the input
+    say(ws, a, BC_CMD_KEY1, {});
+    CHECK(keys == 1);
 
     say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {0});          // one page hidden: still shown elsewhere
     say(ws, b, BC_CMD_DISPLAY_AVAILABLE, {1});
