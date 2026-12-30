@@ -191,7 +191,8 @@ void WebTransport::close(uint32_t id) {
 }
 
 void WebTransport::send(const uint8_t *data, uint16_t len) { _clients.send(data, len); }
-void WebTransport::flush() { _clients.drain(); }
+// As for the WiFi app: returns when the fastest display has been handed what was drawn.
+void WebTransport::flush() { _clients.flushWait(); }
 void WebTransport::reset() { _clients.clear(); }
 size_t WebTransport::txSpace() const { return _clients.txSpace(); }
 void WebTransport::disconnectClient() { _clients.closeSlowest("disconnectClient"); }

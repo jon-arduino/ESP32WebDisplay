@@ -88,6 +88,8 @@ public:
     // In a MultiTransport, browsers and the WiFi app read one shared buffer (needs the newer core).
     bool shareLog(const std::shared_ptr<GfxLog> &log) override { return _clients.share(log); }
     void send(const uint8_t *data, uint16_t len) override;
+    // Returns when the fastest display has been handed what was drawn (not: has drawn it); a
+    // display that takes nothing for 10 s is dropped.  Inside a callback it does not wait.
     void flush() override;
     void reset() override;
     void onTouch(std::function<void(uint8_t, int16_t, int16_t, uint8_t)> cb) override { _clients.onTouch(cb); }

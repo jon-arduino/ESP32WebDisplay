@@ -134,14 +134,27 @@ int main()
     t.flush();
     CHECK(c.got.empty() && t.txSpace() == room);
 
+    c.got.clear();                                      // flush() inside a callback does not wait
+    c.queued = 2;
+    bool waited = false;
+    t.onKey([&](uint8_t) { send(t, frame(5, 3)); t.flush(); });
+    onDelay = [&] { waited = true; };
+    say(ws, c, BC_CMD_KEY1, {});
+    onDelay = nullptr;
+    t.onKey(nullptr);
+    CHECK(!waited && c.got.empty());
+    c.queued = 0;
+    t.flush();
+    CHECK(c.got == frame(5, 3));
+
     c.got.clear();
     c.queued = 2;                                       // two waiting in the server: hold the rest
     send(t, frame(5, 3));
+    bool held = false;                                  // flush() waits for the browser
+    onDelay = [&] { held = c.got.empty(); c.queued = 1; };
     t.flush();
-    CHECK(c.got.empty());
-    c.queued = 1;
-    t.flush();
-    CHECK(c.got == frame(5, 3));
+    onDelay = nullptr;
+    CHECK(held && c.got == frame(5, 3));
     c.queued = 0;
 
     c.failSend = true;                                  // the server cannot queue the bytes: drop
