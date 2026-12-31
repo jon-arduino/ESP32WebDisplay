@@ -2,7 +2,7 @@
 // For: a game that repaints itself and draws only what moved.
 //
 // Web_Breakout - Breakout from ESP32PhoneDisplay, with a web browser as the display.
-// Open the URL printed on Serial (or http://esp32-display.local/). T1 = autoplay, T2 = player.
+// Open the URL printed on Serial (or http://esp32-display.local/). Buttons: "Auto" = autoplay, "Play" = you play.
 // Ported from the core library's Breakout example: the transport changed, and a browser that joins or reloads
 // sees the game in progress (repaintGame) where the original starts a new one.  A reference
 // example for repainting, with Web_Meter as the simple one.

@@ -29,3 +29,8 @@ To run an example on a board, use `../ESP32PhoneDisplay/extras/tools/esp.py run 
   from the history, so anything that changes drawing state on the wire must be tracked in the core's
   `GfxHistory.h`.
 - Character 255 of the built-in font draws a blank cell here and nothing in Adafruit_GFX 2.x.
+
+## Tests on the Mac
+
+The person may be typing on the same Mac. Run test browsers headless and don't bring the
+Simulator or any other window to the front: nothing may take keyboard focus.
