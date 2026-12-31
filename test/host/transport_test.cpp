@@ -63,6 +63,30 @@ static void several()
     CHECK(leaves == 1 && t.browserCount() == 0 && !t.canSend());
 }
 
+// What this transport adds to GfxClientTransport: when the radio may sleep, and refusing browsers
+// after dropLink().
+static void sleepAndDropLink()
+{
+    WebTransport t("ssid", "password");
+    t.begin();
+    AsyncWebSocket &ws = *AsyncWebSocket::last;
+    CHECK(WiFi.sleeping);
+    AsyncWebSocketClient a(1), b(2), c(3);
+    ws.connect(a);
+    CHECK(!WiFi.sleeping);
+    ws.disconnect(a);
+    CHECK(WiFi.sleeping);
+
+    t.dropLink(5000);                                    // also with no browser there
+    ws.connect(b);
+    CHECK(!b.open && !t.canSend());
+    ws.disconnect(b);
+    fakeMs += 5000;
+    ws.connect(c);
+    CHECK(c.open && t.canSend());
+    ws.disconnect(c);
+}
+
 int main()
 {
     WebTransport t("ssid", "password");
@@ -206,6 +230,7 @@ int main()
         }
 
     several();
+    sleepAndDropLink();
     printf("%s web transport\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
