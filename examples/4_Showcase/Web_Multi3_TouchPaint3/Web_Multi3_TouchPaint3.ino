@@ -19,9 +19,10 @@
 // Serial Monitor:  b = drop the BLE link,   B = drop BLE and keep it away 6 s
 //                  f = drop the WiFi phone, F = same for 6 s
 //                  w = drop the browser,    W = same for 6 s
-//   A display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
-//   the others carry on.  Up to four browsers can show it (fewer when memory is short); a second
-//   WiFi phone replaces the first.
+//   A BLE display that stops accepting data for 2 s is cut ("[Multi] entry ... made no progress");
+//   a phone on WiFi or a browser after 10 s.  The others carry on.  Up to four browsers and four
+//   WiFi phones can show it (fewer when memory is short); a fifth is refused.
+//   A classic ESP32 has little memory to spare with all of these: an ESP32-S3 with PSRAM is better.
 //   Input: one display owns touch and keys; the others' input is ignored (not queued) until the
 //   owner has been silent for 2 s, then the next display to touch takes over.  Serial: i = who owns it.
 

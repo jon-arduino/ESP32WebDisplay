@@ -70,7 +70,7 @@ The folders say who each example is for, and each sketch says the same at the to
 | | `Web_Multi4_TftTouchPaint3` | BLE + WiFi + web + TFT | four at once |
 | | `remote_GFX_Demo` | BLE + WiFi + web + TFT | stand-alone demo on the board's own WiFi network |
 
-**Start with one transport.** On a classic ESP32 (DevKit V1) a web-only sketch had about 170 KB of memory free; with BLE and the WiFi app as well, about 58 KB, and several browsers loading the page at the same moment could crash it.
+**Start with one transport.** On a classic ESP32 (DevKit V1) a web-only sketch had about 170 KB of memory free; with BLE and the WiFi app as well, about 58 KB, and several browsers loading the page at the same moment could crash it. With four browsers and four phones connected there, little memory is left: use one or two transports on a classic ESP32, or an ESP32-S3 with PSRAM for all three.
 
 For moving an existing TFT sketch over, see "Port a sketch" in the [ESP32PhoneDisplay examples](https://github.com/jon-arduino/ESP32PhoneDisplay#examples). Bitmap test patterns are in `extras/tests`.
 

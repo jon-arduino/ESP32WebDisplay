@@ -56,6 +56,13 @@ static bool          boNeedRelease = false;      // a finger is still down from 
 static bool          boHeaderHeld  = false;      // MENU/AUTO already handled for this touch
 static uint32_t      boWaitFrom   = 0;
 
+// The ball and paddle are drawn at most 40 times a second, and only when they have moved a pixel
+// or something drew over them.  The game itself runs as fast as before.
+#define BO_FRAME_MS 25
+static bool     boBallDirty = true, boPaddleDirty = true;
+static int      boShownX, boShownY, boShownPadX;      // where they are on the screen
+static uint32_t boFrameMs = 0;
+
 static const Rect    BO_MENU = {  84, 3, 60, 24 };
 static const Rect    BO_AUTO = { 150, 3, 60, 24 };
 static const uint16_t BO_ROW_COLORS[8] = { RED, RED, BLUE, BLUE, YELLOW, YELLOW, GREEN, GREEN };
@@ -144,8 +151,38 @@ static void boDrawBoard()
     boPlayer();
     int bx = bo.ballx >> boGame->exponent, by = bo.bally >> boGame->exponent;
     fillRectClip(bx, by, boGame->ballsize, boGame->ballsize, YELLOW);
-    bo.ballxold = bo.ballx;
-    bo.ballyold = bo.bally;
+    boShownX    = bx;                                 // nothing old to erase
+    boShownY    = by;
+    boShownPadX = bo.playerx;
+    boBallDirty = boPaddleDirty = false;
+}
+
+// Bring the ball and paddle on screen up to date.
+static void boDrawMoved()
+{
+    const int size = boGame->ballsize;
+    const int x = bo.ballx >> boGame->exponent, y = bo.bally >> boGame->exponent;
+    bool drew = false;
+    if (x != boShownX || y != boShownY || boBallDirty) {
+        boBall(x, y, boShownX, boShownY, size);
+        if (max(y, boShownY) + size > bo.bottom) boPaddleDirty = true;    // may have cut into it
+        boShownX = x;
+        boShownY = y;
+        boBallDirty = false;
+        drew = true;
+    }
+    if (bo.playerx != boShownPadX || boPaddleDirty) {
+        if (bo.playerx != boShownPadX && boShownY + size > bo.bottom) boBallDirty = true;
+        bo.playerxold = boShownPadX;                  // boPlayer() erases from here
+        boPlayer();
+        boShownPadX = bo.playerx;
+        boPaddleDirty = false;
+        drew = true;
+    }
+    if (drew) {
+        display.flush();
+        boFrameMs = millis();
+    }
 }
 
 static void boMessage()
@@ -243,6 +280,7 @@ static void boHitBrick(int x, int row)
     boBrick(x, row, BLACK);
     boUnsetBrick(bo.wallState, x, row);
     boScore();
+    boBallDirty = true;                               // the erased brick may have cut into it
 }
 
 static int boCorner(uint16_t x, uint16_t y)
@@ -373,12 +411,7 @@ static void boLoop()
     boBorderCollision(bo.ballx >> g->exponent, bo.bally >> g->exponent);
     boBallExit(bo.ballx >> g->exponent, bo.bally >> g->exponent);
 
-    boBall(bo.ballx >> g->exponent, bo.bally >> g->exponent,
-           bo.ballxold >> g->exponent, bo.ballyold >> g->exponent, g->ballsize);
-    boPlayer();
-    bo.playerxold = bo.playerx;
-    bo.ballxold   = bo.ballx;
-    bo.ballyold   = bo.bally;
+    if (millis() - boFrameMs >= BO_FRAME_MS) boDrawMoved();
 
     bo.velx = (20 + (bo.score >> 3)) * ((bo.velx > 0) - (bo.velx < 0));
     bo.vely = (20 + (bo.score >> 3)) * ((bo.vely > 0) - (bo.vely < 0));
@@ -392,5 +425,4 @@ static void boLoop()
     }
 
     delay(5);
-    display.flush();
 }
