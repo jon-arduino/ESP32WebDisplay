@@ -15,7 +15,7 @@ Pixels, lines, rectangles, circles, triangles, bitmaps, text and custom fonts (`
 
 ## Install
 
-Arduino IDE: install **ESP32PhoneDisplay** from the Library Manager, then this library and the others listed above (this one: download the ZIP from GitHub, then Sketch > Include Library > Add .ZIP Library).
+Arduino IDE: search the Library Manager for **ESP32WebDisplay** and install it with its dependencies.
 
 PlatformIO: add `https://github.com/jon-arduino/ESP32WebDisplay.git` to `lib_deps`.
 
