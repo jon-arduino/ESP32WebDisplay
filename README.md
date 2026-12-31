@@ -74,6 +74,12 @@ The folders say who each example is for, and each sketch says the same at the to
 
 For moving an existing TFT sketch over, see "Port a sketch" in the [ESP32PhoneDisplay examples](https://github.com/jon-arduino/ESP32PhoneDisplay#examples). Bitmap test patterns are in `extras/tests`.
 
+## Buffer size
+
+What the sketch draws goes into a buffer on the ESP32 that all browsers read, each at its own pace: 8 KB, or 16 KB on a board with PSRAM. To change it, call `transport.setBufferSize(bytes)` before `transport.begin()`. The smallest is 4 KB.
+
+A browser that joins or reloads is painted from that buffer if everything drawn since the last `fillScreen()` still fits; otherwise the sketch is asked to repaint, so register `onDisplayAvailable()`. In a `MultiTransport` the browsers share the buffer with the WiFi phones. Details, including what happens when memory is short: [Buffer size](https://github.com/jon-arduino/ESP32PhoneDisplay#buffer-size) in ESP32PhoneDisplay.
+
 ## Behaviour
 - Up to four browsers show the same display. One that joins or reloads is painted from what was drawn since the last `fillScreen()`, without bothering the others. One browser at a time has touch and keys (until idle for 2 s). A fifth is refused until there is room.
 - Link loss behaves like the BLE and WiFi transports (see "Connection loss and reconnect" in the ESP32PhoneDisplay README): the page reconnects by itself. If that cannot restore the screen, `onDisplayAvailable(true)` asks the sketch to repaint. The ESP drops a browser that sends nothing for 9 s.

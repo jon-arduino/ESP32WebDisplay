@@ -19,7 +19,7 @@ template <class C> static auto wsQueued(C *c, int) -> decltype(static_cast<size_
 template <class C> static size_t wsQueued(C *, long) { return 0; }
 
 WebTransport::WebTransport(const char *ssid, const char *password, const char *hostname, uint16_t port)
-    : _ssid(ssid), _password(password), _hostname(hostname), _port(port), _server(port), _ws("/ws"), _clients(*this, "[Web]")
+    : GfxClientTransport("[Web]"), _ssid(ssid), _password(password), _hostname(hostname), _port(port), _server(port), _ws("/ws")
 {
 }
 
@@ -72,9 +72,7 @@ void WebTransport::startSoftAP() {
 }
 
 void WebTransport::begin() {
-    if (!_bufferSize) _bufferSize = psramFound() ? MAX_TX : SMALL_TX;
-    if (!_clients.begin(_bufferSize)) Serial.println("[Web] not enough memory for the transmit buffer");
-    else if (_clients.capacity() < _bufferSize) Serial.printf("[Web] short of memory: transmit buffer is %u bytes\n", (unsigned)_clients.capacity());
+    beginBuffer();
 
     WiFi.persistent(false);
     const bool apOnly = _apSsid && _staTimeoutMs == 0;      // no station connection at all
@@ -148,12 +146,10 @@ void WebTransport::startServer() {
 void WebTransport::onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType t, void *, uint8_t *data, size_t len) {
     switch (t) {
     case WS_EVT_CONNECT: {
-        if (_holdOff) {                                    // dropLink() test: pretend to be out of range
-            if ((int32_t)(millis() - _holdOffUntilMs) < 0) {
-                Serial.printf("[Web] hold-off: refusing connection (%d ms left)\n", (int)(_holdOffUntilMs - millis()));
-                c->close(); break;
-            }
-            _holdOff = false;
+        if (const uint32_t left = holdOffLeftMs()) {       // dropLink() test: pretend to be out of range
+            Serial.printf("[Web] hold-off: refusing connection (%u ms left)\n", (unsigned)left);
+            c->close();
+            break;
         }
         if (!_clients.add(c->id(), c->remoteIP().toString().c_str())) {
             Serial.printf("[Web] %d browsers connected: refusing %s\n", _clients.count(), c->remoteIP().toString().c_str());
@@ -188,21 +184,6 @@ bool WebTransport::write(uint32_t id, const uint8_t *data, size_t len) {
 
 void WebTransport::close(uint32_t id) {
     if (AsyncWebSocketClient *c = _ws.client(id)) c->close();
-}
-
-void WebTransport::send(const uint8_t *data, uint16_t len) { _clients.send(data, len); }
-// As for the WiFi app: returns when the fastest display has been handed what was drawn.
-void WebTransport::flush() { _clients.flushWait(); }
-void WebTransport::reset() { _clients.clear(); }
-size_t WebTransport::txSpace() const { return _clients.txSpace(); }
-void WebTransport::disconnectClient() { _clients.closeSlowest("disconnectClient"); }
-
-void WebTransport::dropLink(uint32_t holdOffMs) {
-    if (!_clients.connected()) return;
-    Serial.printf("[Web] TEST: dropping link (refusing connections for %u ms)\n", (unsigned)holdOffMs);
-    if (holdOffMs > 0) { _holdOffUntilMs = millis() + holdOffMs; _holdOff = true; }
-    else _holdOff = false;
-    _clients.closeAll("test dropLink");
 }
 
 void WebTransport::taskThunk(void *p) {
