@@ -160,6 +160,7 @@ for (let i = 0; i < 1280; i++) FONT[i] = parseInt(FONT_HEX.substr(i * 2, 2), 16)
 const OP = {
   BEGIN: 0x01, FILL_SCREEN: 0x02, FLUSH: 0x03, SET_ROTATION: 0x05, INVERT: 0x06,
   CLOSE: 0x07, TITLE: 0x08, CLEAR_BUTTONS: 0x09, ADD_BUTTON: 0x0A, VERSION_QUERY: 0x0B,
+  READ_CHECKSUM: 0x0C, READ_PIXELS: 0x0D,
   PIXEL: 0x10, LINE: 0x11, HLINE: 0x12, VLINE: 0x13,
   RECT: 0x20, FILL_RECT: 0x21, ROUNDRECT: 0x22, FILL_ROUNDRECT: 0x23,
   CIRCLE: 0x30, FILL_CIRCLE: 0x31, TRI: 0x32, FILL_TRI: 0x33,
@@ -171,7 +172,7 @@ const OP = {
 };
 // display -> ESP32 back-channel commands (Protocol.h)
 const BC = {
-  PONG: 0xF1, KEY1: 0xF2, KEY2: 0xF3, REDRAW: 0xE0, AVAILABLE: 0xE1, VERSION: 0xE3, FONT_HAVE: 0xE6,
+  PONG: 0xF1, KEY1: 0xF2, KEY2: 0xF3, REDRAW: 0xE0, AVAILABLE: 0xE1, VERSION: 0xE3, PIXEL_CHECKSUM: 0xE4, PIXEL_DATA: 0xE5, FONT_HAVE: 0xE6,
   TOUCH_DOWN: 0x10, TOUCH_MOVE: 0x11, TOUCH_UP: 0x12, Z_CONTACT: 128
 };
 
@@ -179,8 +180,10 @@ const MAGIC = 0xA5;
 
 // Answer to the ESP's version query (GFX_CMD_VERSION_QUERY): link protocol 1.0, then the features
 // this page implements: bitmaps (1-bit, RGB), touch, keys, title (bits 0-4), GFXfonts sent by the
-// ESP (bit 5) and a cache of them (bit 9). UTF-8 text (bit 6) is not supported yet.
-const CAPS = 0x23F;
+// ESP (bit 5), screen readback (bit 8) and a cache of fonts (bit 9). UTF-8 text (bit 6) is not
+// supported yet.
+const CAPS = 0x33F;
+const READ_CHUNK = 240;                       // most pixels in one PIXEL_DATA frame
 const VERSION_REPLY = [1, 0, 0, 0, CAPS & 255, (CAPS >> 8) & 255, (CAPS >> 16) & 255, (CAPS >>> 24) & 255];
 
 // Frame: [0xA5][lenLo][lenHi][cmd][payload...], len = 1 + payload bytes, all little-endian.
@@ -368,6 +371,51 @@ class Renderer {
     }
   }
 
+  // ---- screen readback ---------------------------------------------------------
+  // What is drawn so far, as the iPhone app answers: the sketch's coordinates in the current
+  // rotation, inverted colours as shown, 0 outside the screen.
+  readRect(x, y, w, h) {
+    const out = new Uint16Array(w * h), mask = this.inv ? 0xFFFF : 0;
+    const W = this.W, H = this.H, fb = this.fb;
+    for (let j = 0, o = 0; j < h; j++) {
+      const ly = y + j;
+      for (let i = 0; i < w; i++, o++) {
+        const lx = x + i;
+        if (lx < 0 || ly < 0 || lx >= this.w || ly >= this.h) continue;
+        let X = lx, Y = ly;
+        switch (this.rot) {
+          case 1: X = W - 1 - ly; Y = lx; break;
+          case 2: X = W - 1 - lx; Y = H - 1 - ly; break;
+          case 3: X = ly; Y = H - 1 - lx; break;
+        }
+        out[o] = fb[X + Y * W] ^ mask;
+      }
+    }
+    return out;
+  }
+  // Payload: id(u8) x y w h(i16).  Each answer frame goes to the 'reply' handler.
+  answerRead(cmd, p) {
+    const id = p[0], x = i16(p, 1), y = i16(p, 3), w = i16(p, 5), h = i16(p, 7);
+    const status = !this.fb.length ? 1 : (w < 1 || h < 1 || w * h > MAX_PIXELS) ? 2 : 0;
+    const px = status ? new Uint16Array(0) : this.readRect(x, y, w, h);
+    const bytes = new Uint8Array(px.length * 2);
+    for (let i = 0; i < px.length; i++) { bytes[2 * i] = px[i] & 255; bytes[2 * i + 1] = px[i] >> 8; }
+    const le32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    if (cmd === OP.READ_CHECKSUM) {
+      this._emit('reply', makeFrame(BC.PIXEL_CHECKSUM, [id, status, ...le32(status ? 0 : crc32(bytes))]));
+      return;
+    }
+    let at = 0;
+    do {
+      const n = Math.min(READ_CHUNK, px.length - at);
+      const payload = new Uint8Array(6 + 2 * n);
+      payload.set([id, status, ...le32(at)]);
+      payload.set(bytes.subarray(2 * at, 2 * (at + n)), 6);
+      this._emit('reply', makeFrame(BC.PIXEL_DATA, payload));
+      at += n;
+    } while (at < px.length);
+  }
+
   // ---- command dispatch --------------------------------------------------------
   exec(cmd, p) {
     const n = p.length;
@@ -462,6 +510,7 @@ class Renderer {
       case OP.TOUCH_DELAY: if (need(2)) this._emit('touchDelay', u16(p, 0)); break;
       case OP.PING: this._emit('ping'); break;
       case OP.VERSION_QUERY: this._emit('versionQuery'); break;
+      case OP.READ_CHECKSUM: case OP.READ_PIXELS: if (need(9)) this.answerRead(cmd, p); break;
       default: this.stats.unknown++;
     }
   }
@@ -914,6 +963,7 @@ const renderer = new Renderer({
   touchDelay(ms) { touch.interval = ms; },
   ping() { send(makeFrame(BC.PONG)); },
   versionQuery() { send(makeFrame(BC.VERSION, VERSION_REPLY)); },
+  reply(frame) { send(frame); },
   fontHave(id, have) { send(makeFrame(BC.FONT_HAVE, [id, have])); }
 }, fontStore);
 const parser = new FrameParser((cmd, p) => renderer.exec(cmd, p));
@@ -924,6 +974,18 @@ function saveCapture() {                                             // press R:
   a.href = URL.createObjectURL(new Blob(recChunks, { type: 'application/octet-stream' }));
   a.download = 'display-capture-' + Date.now() + '.bin';
   document.body.appendChild(a); a.click(); a.remove();
+}
+
+function savePicture() {                                             // press S: the screen as a PNG
+  if (!lw) return;
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'display-' + Date.now() + '.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
 }
 
 // ---- WebSocket ------------------------------------------------------------------
@@ -1083,11 +1145,12 @@ canvas.addEventListener('pointerup', endTouch);
 canvas.addEventListener('pointercancel', endTouch);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// ---- keyboard shortcuts: 1 / 2 = T1 / T2 -----------------------------------------
+// ---- keyboard shortcuts: 1 / 2 = T1 / T2, S = save PNG, R = save bytes -----------------------------------------
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (e.key === 'r' || e.key === 'R') { saveCapture(); return; }
+  if (e.key === 's' || e.key === 'S') { savePicture(); return; }
   const key = e.key === '1' ? 0xF2 : e.key === '2' ? 0xF3 : 0;
   if (key && buttons[key] != null) send(makeFrame(key));
 });

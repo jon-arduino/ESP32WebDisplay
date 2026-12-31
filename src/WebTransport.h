@@ -98,6 +98,9 @@ public:
     void onKey(std::function<void(uint8_t)> cb)            { _clients.onKey(cb); }
     void onRedrawRequest(std::function<void()> cb)         { _clients.onRedrawRequest(cb); }
     void onDisplayAvailable(std::function<void(bool)> cb)  { _clients.onDisplayAvailable(cb); }
+    // Screen readback: one browser answers, the longest connected of those showing.
+    void onPixelReply(PixelReplyFn cb)                     { _clients.onPixelReply(cb); }
+    uint32_t readerId(uint8_t source) const                { (void)source; return _clients.readerId(); }
     void onVersion(std::function<void(uint8_t, uint8_t, uint32_t)> cb) { _clients.onVersion(cb); }
 
 #ifdef GFX_FONT_SLOTS   // ESP32PhoneDisplay 1.3+: fonts sent by the ESP, and which ones the browser keeps
