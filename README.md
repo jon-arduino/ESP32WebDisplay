@@ -1,5 +1,8 @@
 # ESP32WebDisplay
 
+**Your Adafruit_GFX-style ESP32 sketch, drawn on your iPhone, iPad or any browser. No TFT to buy, wire or power.**  
+**Use the high-res touchscreen you already own.**
+
 Use any web browser as a remote [Adafruit_GFX](https://github.com/adafruit/Adafruit-GFX-Library) display and touch screen for an ESP32. The ESP32 serves a page; the page renders the same binary graphics protocol as the [RemoteGFX](https://apps.apple.com/app/remotegfx/id6777516724) iPhone and iPad app, over a WebSocket. No app is needed for the browser.
 
 Add-on for [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay). It is a separate library so iPhone-only users don't need the web code and its extra dependency.
@@ -9,7 +12,7 @@ Pixels, lines, rectangles, circles, triangles, bitmaps, text and custom fonts (`
 
 ## Requirements
 - ESP32 or ESP32-S3
-- [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay) 1.3 (graphics API, protocol, touch), from the same release
+- [ESP32PhoneDisplay](https://github.com/jon-arduino/ESP32PhoneDisplay) 1.4 (graphics API, protocol, touch), from the same release
 - [ESPAsyncWebServer](https://github.com/ESP32Async/ESPAsyncWebServer) and [AsyncTCP](https://github.com/ESP32Async/AsyncTCP) (ESP32Async forks)
 - [Adafruit GFX Library](https://github.com/adafruit/Adafruit-GFX-Library)
 
